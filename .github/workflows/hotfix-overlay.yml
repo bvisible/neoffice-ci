@@ -260,6 +260,9 @@ jobs:
           tip="$(git rev-parse refs/hotfix-overlay/tip)"
           test "$tip" = "$BUILT_TIP" || { echo "::error title=hotfix overlay refused (bundle)::the bundle is not the commit the build said"; exit 1; }
           git merge-base --is-ancestor "$BASE" "$tip" || { echo "::error title=hotfix overlay refused (bundle)::the bundle is not on the base"; exit 1; }
+          # the build job runs third-party code: the fix is laid again HERE, from the commits and the base alone, and the bundle must be that and
+          # at most one commit of what the build writes
+          python3 ci/scripts/hotfix_overlay.py verify-bundle --tip "$tip"
           tag="$(python3 ci/scripts/hotfix_overlay.py next-tag)"
           line="$(python3 ci/scripts/hotfix_overlay.py notice --tag "$tag" --sha "$tip")"
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

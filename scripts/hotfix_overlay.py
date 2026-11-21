@@ -165,6 +165,44 @@ def apply_commits(repo: str, base: str, commits: list[str]) -> str:
     return git(repo, "rev-parse", "HEAD").stdout.strip()
 
 
+def _under(path: str, artifact_paths: list[str]) -> bool:
+    return any(path == a or (a.endswith("/") and path.startswith(a)) for a in artifact_paths)
+
+
+def verify_bundle(repo: str, base: str, commits: list[str], tip: str, artifact_paths: list[str]) -> None:
+    """The bundle the build job handed over is the fix and the build of it, and nothing else. Run by the job that holds no third-party code.
+
+    The build job installs the dependencies of the front end (their lifecycle scripts run) and holds a writable `.git`: it could rewrite a file of
+    a fix commit, or add a commit, and everything the hub reads afterwards (the names of the files, the messages, the counts) would look the same.
+    So the fix is laid AGAIN here, from the commits and the base alone, and compared: every fix commit of the bundle has the very tree and message of
+    its replay, and at most ONE commit follows them, which changes nothing but what the build writes."""
+    replayed = apply_commits(repo, base, commits)
+    mine = git(repo, "rev-list", "--reverse", f"{base}..{replayed}").stdout.split()
+    theirs = git(repo, "rev-list", "--reverse", "--first-parent", f"{base}..{tip}").stdout.split()
+    if len(mine) != len(commits):
+        raise Refusal("bundle_differs", "the replay of the fix does not hold one commit per fix commit")
+    if len(theirs) not in (len(commits), len(commits) + 1):
+        raise Refusal("bundle_differs", f"the bundle holds {len(theirs)} commits above the base: the fix ({len(commits)}) and at most one build")
+    for index in range(len(commits)):
+        for what, spec in (("tree", "{}^{{tree}}"), ("message", "{}")):
+            if what == "tree":
+                a = git(repo, "rev-parse", spec.format(mine[index])).stdout.strip()
+                b = git(repo, "rev-parse", spec.format(theirs[index])).stdout.strip()
+            else:
+                a = git(repo, "log", "-1", "--format=%B", mine[index]).stdout
+                b = git(repo, "log", "-1", "--format=%B", theirs[index]).stdout
+            if a != b:
+                raise Refusal(
+                    "bundle_differs",
+                    f"the {what} of the commit {theirs[index][:7]} is not that of the replay of {commits[index][:7]}: the build job changed the fix",
+                )
+    if len(theirs) == len(commits) + 1:
+        for path in _files(repo, theirs[-1]):
+            if not _under(path, artifact_paths):
+                raise Refusal("bundle_differs", f"the last commit of the bundle changes {path}, which the build does not write")
+    git(repo, "checkout", "--quiet", "--detach", tip)
+
+
 REGULAR_MODES = ("100644", "100755", "000000")
 
 
@@ -265,6 +303,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--repo", default=".")
     sub.choices["check"].add_argument("--branch-ref", default=None, help="default: origin/<BRANCH>")
     sub.choices["touches"].add_argument("--prefixes", default=None, help="default: the FRONT_SOURCES environment variable")
+    sub.add_parser("verify-bundle").add_argument("--repo", default=".")
+    sub.choices["verify-bundle"].add_argument("--tip", required=True)
     for name in ("fileset", "compare", "next-tag", "notice", "modes", "build-version"):
         sub.add_parser(name)
     sub.choices["fileset"].add_argument("--repo", default=".")
@@ -290,6 +330,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "apply":
             tip = apply_commits(args.repo, _env("BASE"), split_commits(_env("COMMITS")))
             _output("tip", tip)
+            return 0
+        if args.command == "verify-bundle":
+            validate_inputs(_env("APP"), _env("BASE"), split_commits(_env("COMMITS")), _env("HOTFIX_ID"), _env("BRANCH"))
+            verify_bundle(args.repo, _env("BASE"), split_commits(_env("COMMITS")), args.tip, _lines(_env("ARTIFACT_PATHS")))
+            print("the bundle is the fix and the build of it")
             return 0
         if args.command == "touches":
             prefixes = _lines(args.prefixes if args.prefixes is not None else _env("FRONT_SOURCES"))

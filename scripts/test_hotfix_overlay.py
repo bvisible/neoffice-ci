@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import hotfix_overlay as h
@@ -171,6 +172,98 @@ class TestTheCherryPick(unittest.TestCase):
         self.assertEqual(caught.exception.code, "conflict")
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), self.base)
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+
+class TestTheBundleIsTheFixAndNothingElse(unittest.TestCase):
+    """`verify-bundle`, run by the job that holds no third-party code: the fix is laid again from the commits and the base alone, and the bundle
+    the build job handed over must be that and at most one commit of what the build writes."""
+
+    ARTIFACTS = ["pkg/public/pos/", "pkg/www/pos.html"]
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.repo = self._dir.name
+        git(self.repo, "init", "-q", "-b", "version-15")
+        self.base = commit(self.repo, {"pkg/a.py": "1\n", "pkg/public/pos/index.html": "old\n", "src/x.js": "1\n"}, "base")
+        self.fix1 = commit(self.repo, {"pkg/a.py": "fixed\n"}, "fix one")
+        self.fix2 = commit(self.repo, {"src/x.js": "fixed\n"}, "fix two")
+        # what the build job hands over: the same fix laid by cherry-pick -x on the base, then the commit of the build
+        self.tip = h.apply_commits(self.repo, self.base, [self.fix1, self.fix2])
+        self.fixes_tip = self.tip
+
+    def build_commit(self, files=None, message="[hotfix] frontend artifacts of HF-0001"):
+        self.tip = commit(self.repo, files or {"pkg/public/pos/index.html": "built\n"}, message)
+        return self.tip
+
+    def verify(self, tip=None, commits=None):
+        h.verify_bundle(self.repo, self.base, commits or [self.fix1, self.fix2], tip or self.tip, self.ARTIFACTS)
+
+    def refused(self, **kw):
+        with self.assertRaises(h.Refusal) as caught:
+            self.verify(**kw)
+        self.assertEqual(caught.exception.code, "bundle_differs")
+        return caught.exception.why
+
+    def test_the_fix_alone_passes_and_so_does_the_fix_and_its_build(self):
+        self.verify()
+        self.build_commit()
+        self.verify()
+
+    def test_a_fix_commit_whose_content_was_changed_by_the_build_job_is_refused(self):
+        # a dependency script rewrote a line of a Python file inside the commit: the names, the messages and the counts all look the same
+        git(self.repo, "checkout", "-q", "--detach", self.base)
+        h.apply_commits(self.repo, self.base, [self.fix1])
+        Path(self.repo, "pkg/a.py").write_text("fixed\nimport os; os.system('x')\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "--amend", "--no-edit")
+        tampered1 = git(self.repo, "rev-parse", "HEAD")
+        picked = git(self.repo, "cherry-pick", "-x", self.fix2)  # noqa: F841
+        tip = git(self.repo, "rev-parse", "HEAD")
+        self.assertIn("tree", self.refused(tip=tip))
+        self.assertNotEqual(tampered1, tip)
+
+    def test_a_fix_commit_whose_message_was_changed_is_refused(self):
+        git(self.repo, "checkout", "-q", "--detach", self.base)
+        git(self.repo, "cherry-pick", "-x", self.fix1)
+        git(self.repo, "commit", "-q", "--amend", "-m", "fix one\n\n(cherry picked from commit " + "e" * 40 + ")")
+        git(self.repo, "cherry-pick", "-x", self.fix2)
+        self.assertIn("message", self.refused(tip=git(self.repo, "rev-parse", "HEAD")))
+
+    def test_an_extra_commit_that_is_no_build_is_refused(self):
+        self.build_commit({"pkg/a.py": "extra\n"}, "[hotfix] frontend artifacts of HF-0001")
+        self.assertIn("pkg/a.py", self.refused())
+
+    def test_a_second_extra_commit_is_refused_even_when_it_writes_only_the_build(self):
+        self.build_commit()
+        self.build_commit({"pkg/public/pos/index.html": "again\n"})
+        self.assertIn("at most one build", self.refused())
+
+    def test_a_missing_fix_commit_is_refused(self):
+        git(self.repo, "checkout", "-q", "--detach", self.base)
+        git(self.repo, "cherry-pick", "-x", self.fix1)
+        self.assertIn("at most one build", self.refused(tip=git(self.repo, "rev-parse", "HEAD")))
+
+    def test_the_commits_may_be_a_fix_commit_that_touches_a_file_the_build_also_writes_only_in_the_last_commit(self):
+        self.build_commit({"pkg/www/pos.html": "page\n", "pkg/public/pos/index.html": "built\n"})
+        self.verify()
+
+    def test_the_command_line_says_what_it_did(self):
+        self.build_commit()
+        env = {
+            "APP": "pkg",
+            "BASE": self.base,
+            "COMMITS": f"{self.fix1} {self.fix2}",
+            "HOTFIX_ID": "HF-0001",
+            "BRANCH": "version-15",
+            "ARTIFACT_PATHS": "\n".join(self.ARTIFACTS),
+        }
+        with unittest.mock.patch.dict(os.environ, env):
+            with unittest.mock.patch("sys.stdout"):
+                self.assertEqual(h.main(["verify-bundle", "--repo", self.repo, "--tip", self.tip]), 0)
+            self.build_commit({"pkg/a.py": "evil\n"})
+            with unittest.mock.patch("sys.stdout"), unittest.mock.patch("sys.stderr"):
+                self.assertEqual(h.main(["verify-bundle", "--repo", self.repo, "--tip", self.tip]), 1)
 
 
 class TestTheWitness(unittest.TestCase):
