@@ -14,7 +14,9 @@ The rules, each named by the id that a message, the inventory and an exception u
   size-missing    A dialog with more than 4 fields that hold a value (any fieldtype but HTML, Button, Section Break,
                   Column Break, Tab Break, Heading and Fold; a field `hidden: 1` does not count) declares
                   `size: "large"` (L, 800 px: a form) or `"extra-large"` (XL); `"small"` is a question or a message. A
-                  `size` that is not small, large or extra-large (`"medium"`, `"xl"`) is refused too. Frappe widens by
+                  `size` that is not small, large, extra-large or full (`"medium"`, `"xl"`) is refused too; `"full"`, the
+                  screen less its gutter, belongs to a work surface (readme §6.18, 23.11.2026) and is refused without
+                  `work_surface` (the field that scrolls) beside it. Frappe widens by
                   itself a dialog whose section holds two Column Breaks: that one is not refused.
   vague-verb      The ink action says what it does: `primary_action_label` is never « OK », « Valider », « Submit »,
                   « Confirm », « Confirmer », « Oui », « Yes », « Non », « No » (any case, bare or in `__()`), except
@@ -90,8 +92,8 @@ DIALOG_RULES = ("size-missing", "vague-verb")
 LINE_RULES = ("hand-made-veil", "own-width")
 RULES = DIALOG_RULES + LINE_RULES
 MARKER = "marker"  # the id of a marker refused for itself
-SIZES = {"small", "large", "extra-large"}
-FORM_SIZES = {"large", "extra-large"}
+SIZES = {"small", "large", "extra-large", "full"}
+FORM_SIZES = {"large", "extra-large", "full"}
 SHORT_ENTRY = 4  # M, 560 px: a short entry, 1 to 4 fields
 NOT_VALUES = {"HTML", "Button", "Section Break", "Column Break", "Tab Break", "Heading", "Fold"}
 VAGUE = {"ok", "valider", "submit", "confirm", "confirmer", "oui", "yes", "non", "no"}
@@ -666,7 +668,11 @@ class Source:
             written = [window.size] if window.size != "?" else self.literals_in(start, end)
             for size in written:
                 if size and size not in SIZES:
-                    what = f'size "{size}" is not a size of the model: small, large or extra-large'
+                    what = f'size "{size}" is not a size of the model: small, large, extra-large, or full for a work surface'
+                    refuse("size-missing", offset, what)
+                elif size == "full" and "work_surface" not in options:
+                    # the screen's width is the width of a work surface (readme §6.18, 23.11.2026), never a wide window
+                    what = 'size "full" is the screen of a work surface: declare work_surface too (the field that scrolls)'
                     refuse("size-missing", offset, what)
         undeclared = window.size in (None, "")
         if fields.values > SHORT_ENTRY:

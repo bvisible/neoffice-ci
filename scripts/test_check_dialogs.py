@@ -94,6 +94,16 @@ class TheSize(unittest.TestCase):
             self.assertEqual([f.rule for f in refused], ["size-missing"], size)
             self.assertIn(size, refused[0].what)
 
+    def test_full_is_the_size_of_a_work_surface(self):
+        # readme §6.18, 23.11.2026: the screen less its gutter, for a window in which one works through a table
+        self.assertEqual(rules(dialog(f'size: "full",\nwork_surface: "lines",\nfields: [{FIVE_FIELDS}],\n')), [])
+        self.assertEqual(rules(dialog(f'size: "extra-large",\nwork_surface: "results",\nfields: [{FIVE_FIELDS}],\n')), [])
+
+    def test_full_without_a_work_surface_is_refused(self):
+        refused = found(dialog(f'size: "full",\nfields: [{FIVE_FIELDS}],\n'))
+        self.assertEqual([f.rule for f in refused], ["size-missing"])
+        self.assertIn("work_surface", refused[0].what)
+
     def test_small_is_not_the_size_of_a_form(self):
         refused = found(dialog(f'size: "small",\nfields: [{FIVE_FIELDS}],\n'))
         self.assertEqual([f.rule for f in refused], ["size-missing"])
