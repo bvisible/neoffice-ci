@@ -409,6 +409,86 @@ class TestALateHeaderIsProvedByTheUpstream(unittest.TestCase):
         self.assertFalse(fork_markers.absent_from_upstream(self.repo, "not-a-revision", "mine.py"))
 
 
+class TestAHunkThatGivesUpstreamItsTextBackNeedsNoMarker(unittest.TestCase):
+    """Our code taken out, upstream's line put back: nothing of ours is left to explain at that place.
+
+    Without the upstream base the check cannot tell, and every such hunk keeps needing its marker.
+    """
+
+    UP = "".join(f"u{i} = {i}\n" for i in range(30))
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp()
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "t@example.com")
+        self.git("config", "user.name", "t")
+        self.upstream = self.write(self.UP)
+
+    def tearDown(self):
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    def write(self, content):
+        with open(os.path.join(self.repo, "f.py"), "w") as f:
+            f.write(content)
+        self.git("add", "f.py")
+        self.git("commit", "-q", "--allow-empty", "-m", "step")
+        return self.git("rev-parse", "HEAD")
+
+    def lines(self, changes):
+        rows = self.UP.splitlines(keepends=True)
+        for i, text in sorted(changes.items(), reverse=True):
+            if text is None:
+                del rows[i]
+            elif isinstance(text, list):
+                rows[i:i] = text
+            else:
+                rows[i] = text
+        return "".join(rows)
+
+    def flagged(self, base_changes, head_changes, upstream_base="up"):
+        base = self.write(self.lines(base_changes))
+        head = self.write(self.lines(head_changes))
+        up = self.upstream if upstream_base == "up" else upstream_base
+        return fork_markers.check(self.repo, base, head, verbose=False, upstream_base=up)
+
+    # ours: a block added at line 10, whose marker sits more than LOOKBACK lines above its last line
+    OURS = {10: ["# //// Neoffice — ours\n", "a = 1\n", "b = 2\n", "c = 3\n", "d = 4\n", "e = 5\n"]}
+
+    def test_our_block_taken_out_needs_no_marker(self):
+        self.assertEqual(self.flagged(self.OURS, {}), [])
+
+    def test_a_line_of_upstream_put_back_needs_no_marker(self):
+        # ours changed line 20 (marked far above it), the range gives upstream's text back
+        self.assertEqual(self.flagged({20: "u19 = 'ours'\n", 5: "# //// Neoffice — u19\n"}, {}), [])
+
+    def test_without_the_upstream_base_each_hunk_still_needs_its_marker(self):
+        self.assertEqual(len(self.flagged(self.OURS, {}, upstream_base=None)), 1)
+        self.assertEqual(len(self.flagged(self.OURS, {}, upstream_base="not-a-revision")), 1)
+
+    def test_our_code_changed_into_other_code_of_ours_still_needs_its_marker(self):
+        self.assertEqual(len(self.flagged({20: "u19 = 'ours'\n"}, {20: "u19 = 'still ours'\n"})), 1)
+
+    def test_taking_out_lines_we_added_beside_lines_we_keep_needs_no_marker(self):
+        # two lines of ours side by side, added to upstream; one leaves, the other stays (no marker near either)
+        base = {20: ["x = 'ours'\n", "y = 'ours too'\n"]}
+        self.assertEqual(self.flagged(base, {20: ["x = 'ours'\n"]}), [])
+
+    def test_taking_out_a_line_of_ours_that_stood_for_one_of_upstream_still_needs_its_marker(self):
+        # line 21 of upstream had become ours; the range removes it without putting upstream's back
+        self.assertEqual(len(self.flagged({20: "u20 = 'ours'\n"}, {20: None})), 1)
+
+    def test_taking_out_lines_of_upstream_still_needs_its_marker(self):
+        self.assertEqual(len(self.flagged({}, {20: None})), 1)
+
+    def test_a_line_put_back_beside_a_line_that_stays_ours_needs_no_marker(self):
+        # where the range lands is upstream's text; the line of ours beside it keeps its own marker
+        base = {20: "u20 = 'ours'\n", 21: "u21 = 'ours too'\n"}
+        self.assertEqual(self.flagged(base, {20: "u20 = 'ours'\n"}), [])
+
+
 class TestAMarkerOnTheElementCoversItsAttributes(unittest.TestCase):
     """Nothing can sit between the attributes of an opening tag: their marker goes on the element.
 

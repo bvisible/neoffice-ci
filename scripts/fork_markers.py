@@ -39,7 +39,9 @@ NEOFFICE_FORK_MARKERS.md at HEAD names their path. A committed build artifact is
 path or glob) in the first column of a table headed `| Artifact |`. A binary file (an image,
 a font, a wasm module) may also be matched by a path or glob in the first column of a table
 headed `| Binary |`, which gives the reason once for a whole set of files
-(neoffice-maintenance#414).
+(neoffice-maintenance#414). With --upstream-base, a change that only moves the fork back to upstream needs no
+marker either: a file byte-identical to upstream's, a hunk that leaves upstream's very text where it lands, and a
+removal of lines we had added (not of a line of ours that stood in place of one of upstream).
 """
 from __future__ import annotations
 
@@ -612,6 +614,71 @@ def same_as_upstream(repo: str, upstream_base: str, head: str, path: str) -> boo
     return r.returncode == 0
 
 
+def lines_of_ours(repo: str, upstream_base: str | None, head: str, path: str) -> set[int] | None:
+    """The lines of `path` at `head` that differ from `upstream_base`, numbered as at `head`; None when it cannot tell.
+
+    Where a line of upstream was removed, the two lines it sat between count as ours. A file upstream lacks is ours
+    whole, as the diff shows it added; an unknown revision, a binary or a link answers None.
+    """
+    if not upstream_base:
+        return None
+    r = subprocess.run(
+        ["git", "diff", "--unified=0", "--no-color", "--no-ext-diff", upstream_base, head, "--", path],
+        cwd=repo, capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        return None
+    ours: set[int] = set()
+    for f in parse_diff(r.stdout):
+        if f["binary"] or f["symlink"]:
+            return None
+        for h in f["hunks"]:
+            if h["new_count"]:
+                ours.update(range(h["new_start"], h["new_start"] + h["new_count"]))
+            else:
+                ours.update((h["new_start"], h["new_start"] + 1))
+    return ours
+
+
+def lines_we_added(repo: str, upstream_base: str | None, rev: str, path: str) -> set[int] | None:
+    """The lines of `path` at `rev` that we added to upstream, replacing nothing of it (numbered as at `rev`); None when
+    it cannot tell. A line of ours that stands in place of one of upstream is not among them."""
+    if not upstream_base:
+        return None
+    r = subprocess.run(
+        ["git", "diff", "--unified=0", "--no-color", "--no-ext-diff", upstream_base, rev, "--", path],
+        cwd=repo, capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        return None
+    added: set[int] = set()
+    for f in parse_diff(r.stdout):
+        if f["binary"] or f["symlink"]:
+            return None
+        for h in f["hunks"]:
+            if h["old_count"] == 0 or f["old_path"] is None:
+                added.update(range(h["new_start"], h["new_start"] + h["new_count"]))
+    return added
+
+
+def takes_out_only_what_we_added(h: dict, added: set[int] | None) -> bool:
+    """True for a hunk that only removes lines we had added to upstream: what stays was there before, marked or not."""
+    if added is None or h["added"] or not h["old_count"]:
+        return False
+    return all(n in added for n in range(h["old_start"], h["old_start"] + h["old_count"]))
+
+
+def gives_upstream_back(h: dict, ours: set[int] | None) -> bool:
+    """True when a hunk of the range leaves, where it lands, the very text of upstream: nothing of ours to explain.
+
+    A removal lands between two lines (git names the one it follows): both must be upstream's.
+    """
+    if ours is None:
+        return False
+    span = range(h["new_start"], h["new_start"] + h["new_count"]) if h["new_count"] else (h["new_start"], h["new_start"] + 1)
+    return not any(n in ours for n in span)
+
+
 def check(repo: str, base: str, head: str, verbose: bool, upstream_base: str | None = None):
     diff = sh("git", "diff", "--unified=0", "--no-color", "--no-ext-diff", base, head, "--", ".", cwd=repo)
     manifest = head_lines(head, MANIFEST, repo)
@@ -650,6 +717,8 @@ def check(repo: str, base: str, head: str, verbose: bool, upstream_base: str | N
         tagged = ext_of(path) in TAGGED
         doc_head = docstring_lines(lines) if python else set()
         doc_base = None  # the BASE file is only read when a hunk removes lines
+        ours = False  # the lines that differ from upstream, read the first time a hunk needs them
+        added_at_base = False  # the lines we had added at the base, read the first time a removal needs them
         for h in f["hunks"]:
             added, removed = h["added"], h["removed"]
             # in a -U0 hunk the added lines sit at new_start.., the removed ones at old_start..
@@ -667,6 +736,21 @@ def check(repo: str, base: str, head: str, verbose: bool, upstream_base: str | N
                 # from the line above the change; for a pure removal, git names the line it follows
                 tag = enclosing_tag_line(lines, h["new_start"] - 1 if h["new_count"] else h["new_start"])
                 if tag and marker_nearby(lines, tag, 1):
+                    continue
+            # A hunk that gives upstream its own text back (our code removed, upstream's line restored) carries no
+            # divergence, as a file wholly upstream's again does: a marker there would create the divergence it claims
+            # to document. Taking the fork's old left sidebar out (2026-11-24) asked for 32 markers on upstream's text.
+            if ours is False:
+                ours = lines_of_ours(repo, upstream_base, head, path)
+            if gives_upstream_back(h, ours):
+                continue
+            # Removing only lines we had added (a method of ours, a line inside a block of ours) creates no divergence
+            # either: what stays beside it was there before. A line of ours that stood in place of one of upstream is
+            # not among them: removing it without putting upstream's back loses upstream's text.
+            if not h["added"]:
+                if added_at_base is False:
+                    added_at_base = lines_we_added(repo, upstream_base, base, f["old_path"] or path)
+                if takes_out_only_what_we_added(h, added_at_base):
                     continue
             unmarked.append({
                 "file": path, "kind": "removed-only" if not added else "modified" if removed else "added",
