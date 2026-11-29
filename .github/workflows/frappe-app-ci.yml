@@ -915,6 +915,22 @@ jobs:
           # hrms solves it with its own before_tests hook; we run erpnext's
           # bootstrap explicitly instead, so no app needs a hook for CI.
           bench --site test_site set-config allow_tests true
+          # An app may create a user when it is installed (kamra: its agent). frappe then marks
+          # its own wizard done (Installed Applications.update_versions: a non-admin user
+          # exists), erpnext's setup_complete skips frappe's stage and takes the country of
+          # the empty System Settings: "'NoneType' object has no attribute 'replace'"
+          # (neohotel, 29.11.2026). A test site with no company has had no setup: frappe's
+          # wizard is opened again so that the bootstrap runs in full.
+          (cd sites && ../env/bin/python - <<'PY'
+          import frappe
+          frappe.init(site="test_site", sites_path=".")
+          frappe.connect()
+          if not frappe.db.a_row_exists("Company"):
+              frappe.db.set_value("Installed Application", {"app_name": "frappe"}, "is_setup_complete", 0)
+              frappe.db.commit()
+          frappe.destroy()
+          PY
+          )
           bench --site test_site execute erpnext.setup.utils.before_tests
 
       - name: Build frappe assets (suites that render frappe web templates)
@@ -1468,6 +1484,17 @@ jobs:
         working-directory: ${{ env.BENCH }}
         run: |
           bench --site test_site set-config allow_tests true
+          # A user created by an app's install marks frappe's wizard done: see the same step of `tests`
+          (cd sites && ../env/bin/python - <<'PY'
+          import frappe
+          frappe.init(site="test_site", sites_path=".")
+          frappe.connect()
+          if not frappe.db.a_row_exists("Company"):
+              frappe.db.set_value("Installed Application", {"app_name": "frappe"}, "is_setup_complete", 0)
+              frappe.db.commit()
+          frappe.destroy()
+          PY
+          )
           bench --site test_site execute erpnext.setup.utils.before_tests
 
       - name: Build frappe assets (suites that render frappe web templates)
