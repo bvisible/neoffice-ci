@@ -59,6 +59,16 @@ nobody until someone touches it, and `--inventory --json` lists it. At commit ti
       - id: check-dialogs
 ```
 
+The workflow also refuses a new microphone made by hand (design system §6.21, 30.11.2026): a microphone opened
+(`getUserMedia` with audio, `MediaRecorder`, the browser's speech recognition, a call to the transcription) or drawn
+(Lucide's `mic`, an emoji) outside the one microphone, the theme's `frappe.neo_dictation` (`scripts/check_mics.py`;
+its docstring gives the rules and how to write the reason of a microphone that is no dictation). The stock blocks
+nobody until someone touches it, and `--inventory` lists it. At commit time, in `.pre-commit-config.yaml`:
+
+```yaml
+      - id: check-mics
+```
+
 In a repository that holds a `.decision-paths.json` (the paths where its assistant decides, each with its reason), the
 workflow refuses a list of everyday words that decides in the assistant's place: a tuple, a table, a pattern with
 alternatives or a single word looked for in a text, in a watched file, that is not declared in that file with its

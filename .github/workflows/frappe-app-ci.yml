@@ -294,6 +294,39 @@ jobs:
             echo "::warning::the window check could not be fetched: skipped"
           fi
 
+  # Every microphone of Neoffice is the one microphone (design system §6.21, 30.11.2026: 32 microphones, no two alike,
+  # none stopping on a silence, before it): in the desk the theme's `frappe.neo_dictation`, never a microphone opened or
+  # drawn by hand. Only the lines this push adds are judged, so the stock blocks nobody until someone touches it, and the
+  # check says how to write a reason for a microphone that is no dictation (a meeting, an assistance call). A job of its
+  # own: a refused microphone says nothing about the tests. No base, or a guard that cannot be fetched: it does not block.
+  # See scripts/check_mics.py.
+  mics:
+    runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    name: a new microphone is the one microphone (${{ inputs.app }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.app_ref || github.sha }}
+
+      - name: Read what this push adds
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          case "$BASE" in
+            ""|0000000000000000000000000000000000000000) echo "no base to compare with: skipped"; exit 0 ;;
+          esac
+          if ! git fetch -q --depth=1 origin "$BASE" || ! git fetch -q --deepen=300 origin "$GITHUB_SHA"; then
+            echo "::warning::the base $BASE could not be fetched: the microphone check is skipped"
+            exit 0
+          fi
+          if curl -sfL -o /tmp/check_mics.py \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_mics.py; then
+            python3 /tmp/check_mics.py --root . --base "$BASE"
+          else
+            echo "::warning::the microphone check could not be fetched: skipped"
+          fi
+
   # Where an app's assistant decides (an account, a tax rate, a kind of document), no list of everyday words decides in
   # its place, and a commit that changes what it reads or proposes names the site key that guards the change (17.11.2026:
   # a module that chose an account from a list of words reached the fleet's branch with no key, and was removed the same

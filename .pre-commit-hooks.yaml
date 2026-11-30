@@ -17,6 +17,12 @@
   entry: scripts/check_dialogs.py --base HEAD
   language: script
   files: \.(js|ts|jsx|tsx|vue|html|css|scss)$
+- id: check-mics
+  name: a new microphone is the one microphone
+  description: A new microphone of the desk calls frappe.neo_dictation (design system 6.21); none is opened or drawn by hand.
+  entry: scripts/check_mics.py --base HEAD
+  language: script
+  files: \.(js|mjs|ts|jsx|tsx|vue|html|svelte)$
 - id: check-word-lists
   name: no list of words decides in the assistant's place
   description: In the paths a repository declares in .decision-paths.json, every list of everyday words is gone or declared with its reason and who accepted it.
