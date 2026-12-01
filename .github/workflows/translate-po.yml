@@ -15,6 +15,10 @@
 # re-read proves it; otherwise the run fails. The shape check below stops a catalogue that has a
 # new entry written twice or two translations glued, before the commit.
 #
+# The strings of an app's Workspace fixture (<app>/fixtures/workspace.json), which
+# generate-pot-file never reads, are added to the POT before the PO files are merged from it
+# (scripts/add_fixture_workspaces_to_pot.py, neoffice-maintenance#3238).
+#
 # A bare msgid that frappe or a dependency app of this bench (`install_apps`) already
 # translates is left EMPTY, not translated again: Frappe merges every app into one
 # dictionary, so this app's word would replace the core's on every screen (#619). List
@@ -145,12 +149,25 @@ jobs:
         working-directory: ${{ env.BENCH }}
         run: |
           bench generate-pot-file --app ${{ inputs.app }}
+          # The strings of the app's Workspace fixtures (shortcut labels, headers, paragraphs, workspace names):
+          # generate-pot-file never reads <app>/fixtures/workspace.json (frappe's workspace extractor takes one
+          # workspace per file, a fixture is a list), so a label added there was never translated
+          # (neoffice-maintenance#3238). Added to the POT before the PO files are merged from it; a fixture string
+          # that must stay as it is goes in the app's locale/keep_empty.txt. The tool writes only the POT.
+          FIXTURE="apps/$APP/$APP/fixtures/workspace.json"
+          if [ -f "$FIXTURE" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/add_fixture_workspaces_to_pot.py" \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/add_fixture_workspaces_to_pot.py
+            POT="apps/$APP/$APP/locale/main.pot"
+            ~/frappe-bench/env/bin/python "$RUNNER_TEMP/add_fixture_workspaces_to_pot.py" "$APP" "$POT" "$POT"
+          fi
           for loc in ${LOCALES//,/ }; do
             bench update-po-files --app ${{ inputs.app }} --locale "$loc" || \
               bench update-po-files --app ${{ inputs.app }}
           done
         env:
           LOCALES: ${{ inputs.locales }}
+          APP: ${{ inputs.app }}
 
       - name: Keep the translations the code still uses
         # update-po-files drops every entry the extractor did not find, and the extractor
