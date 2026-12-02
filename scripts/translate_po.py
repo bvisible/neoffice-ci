@@ -39,6 +39,10 @@ Design, on purpose:
   named in the log. An app that settled its vocabulary, one word per thing on screen, guards it with a check
   of its own in pre-commit and CI; the night commits without either, so the first new string that said
   "visit" would have brought the old word back. The app's own check reads the same file: one list.
+- Typesets a French answer: a NON-BREAKING space (U+00A0) before « ? ! : ; » » and after « « », whatever the model
+  wrote (`french_spaces.py`, neoffice-maintenance#3680). A plain space lets the browser cut the line there and leave the
+  sign alone at the start of the next one. A placeholder, a tag, a URL and a time are never touched, and the workflow
+  refuses a catalogue that carries a new plain space (`french_spaces.py` on the command line).
 - Placeholders, format specifiers and HTML are preserved verbatim (the model is
   told, and we verify every returned string still carries them; a mismatch is
   dropped, never written).
@@ -78,6 +82,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 import polib
+
+# Next to this file (the workflow fetches both): the rule of French typography, one copy for the night and the check.
+from french_spaces import french_spaces, is_french
 
 # Tokens that must survive translation untouched. If a returned string loses any
 # token the source had, we reject that translation (keep the msgid empty).
@@ -423,7 +430,10 @@ def translate_batch(
             instead = f", write: {rule.instead}" if rule.instead else ""
             print(f"  ~ dropped (retired word « {words} »{instead}): {items[i]!r} -> {t!r}", file=sys.stderr)
             continue
-        result[i] = t
+        # French sets a NON-BREAKING space before « ? ! : ; » » and after « « »: the model writes plain ones, and a plain
+        # space lets the browser leave the sign alone at the start of a line (#3680). Typeset here, after every check
+        # above has read the answer as the model gave it.
+        result[i] = french_spaces(t) if is_french(lang) else t
     return result
 
 # --- writing the answers into the file ------------------------------------------------------------

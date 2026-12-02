@@ -167,6 +167,45 @@ jobs:
             git ls-files | xargs -r python3 /tmp/check_client_names.py
           fi
 
+  # French sets a NON-BREAKING space before « ? ! : ; » » and after « « »: a plain one lets the browser cut the line there and
+  # the sign starts the next line alone (the Finance welcome, 2.12.2026: 554 msgstr of one catalogue, #3680). A push or a
+  # pull request that adds or changes a French translation holding a plain space there is refused; old damage in a
+  # catalogue is only a warning, so that no app stays red for what it carried before. Our own apps only: a fork of an
+  # upstream app takes its catalogues from upstream, as they are. Cheap (no bench), and a guard that cannot be fetched
+  # does not block. See scripts/french_spaces.py.
+  french-spaces:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: French typography of the translations (${{ inputs.app }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # a push and a pull request have a range to look at; any other event reads the catalogues whole
+          fetch-depth: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && 0 || 1 }}
+
+      - name: Is there a plain space before a French sign in a new translation?
+        env:
+          BEFORE: ${{ github.event.before }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if ! curl -sfL --retry 3 --retry-delay 5 -o /tmp/french_spaces.py \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/french_spaces.py; then
+            echo "::warning::the French typography check could not be fetched: skipped"
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "$BASE_REF" ] \
+             && git fetch -q origin "$BASE_REF"; then
+            python3 /tmp/french_spaces.py --base FETCH_HEAD
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+             && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            python3 /tmp/french_spaces.py --base "$BEFORE"
+          else
+            # No range (a schedule, the first push of a branch): the catalogues are read for the record and nothing
+            # fails, since old damage is not the fault of this run.
+            git ls-files ':(glob)**/locale/fr*.po' | xargs -r python3 /tmp/french_spaces.py --warn-only
+          fi
+
   # An upstream preview is only worth its answer while it runs the SAME thing as
   # the normal CI. See scripts/mirror_check.py for the two days this cost.
   preview-mirrors-ci:

@@ -194,6 +194,9 @@ jobs:
         run: |
           curl -fsSL -o /tmp/translate_po.py \
             https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/translate_po.py
+          # the rule of French typography, imported by translate_po.py from the same folder
+          curl -fsSL -o /tmp/french_spaces.py \
+            https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/french_spaces.py
           APP_DIR="apps/${{ inputs.app }}"
           for loc in ${LOCALES//,/ }; do
             # a locale dir may sit at <app>/<app>/locale or <app>/locale
@@ -221,6 +224,26 @@ jobs:
           for loc in ${LOCALES//,/ }; do
             for po in $(cd "$BENCH_APP" && find . -path "*/locale/${loc}.po"); do
               python3 /tmp/check_po_shape.py --before "$GITHUB_WORKSPACE/$po" "$BENCH_APP/$po" || STATUS=1
+            done
+          done
+          exit $STATUS
+        env:
+          LOCALES: ${{ inputs.locales }}
+
+      - name: Refuse a French translation with a plain space before a sign (#3680)
+        # French sets a NON-BREAKING space there; a plain one lets the browser cut the line and leave the sign alone at the
+        # start of the next (the Finance welcome, 2.12.2026). The translator typesets what it writes, so a defect here
+        # means a hand-made entry or a translator that no longer follows the rule. Same footing as the check above: a
+        # translation the committed file already carried is a warning, a new or changed one stops the run.
+        working-directory: ${{ env.BENCH }}
+        run: |
+          curl -fsSL -o /tmp/french_spaces.py \
+            https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/french_spaces.py
+          BENCH_APP="apps/${{ inputs.app }}"
+          STATUS=0
+          for loc in ${LOCALES//,/ }; do
+            for po in $(cd "$BENCH_APP" && find . -path "*/locale/${loc}.po"); do
+              python3 /tmp/french_spaces.py --before "$GITHUB_WORKSPACE/$po" "$BENCH_APP/$po" || STATUS=1
             done
           done
           exit $STATUS

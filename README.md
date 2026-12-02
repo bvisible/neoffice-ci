@@ -96,6 +96,13 @@ catalogues the way `bench compile-po-to-mo` does (`scripts/ci_light_change.py`, 
 doubt — no green run known, a forced push, a re-run, a list the API may have cut — runs the suite, and a skipped push
 reports nothing, so the next nightly still runs the whole suite on it.
 
+The workflow also refuses a new or changed French translation that holds a plain space before « ? ! : ; » » or after « « »:
+French sets a non-breaking space (U+00A0) there, or the browser cuts the line at the plain one and the sign starts the next
+line alone (`scripts/french_spaces.py`; #3680). On a push or a pull request only the translations it adds or changes are
+judged, against the catalogue as it was (old damage is a warning), and a fork of an upstream app is not judged. The nightly
+translator (`scripts/translate_po.py`) typesets what it writes with the same rule, and its workflow runs the same check
+before the commit. `french_spaces.py FILE.po` and `french_spaces.py --base SHA` run it by hand.
+
 A red run's report names what failed: `scripts/ci_test_summary.py` reads the logs of the server suite, of the
 blocking pytest pass and of `node --test`, and the hub posts on the repository's `[CI]` issue each suite's verdict
 and its failing tests by name (never a traceback, an error message or a parameter). The end of the log is sent only

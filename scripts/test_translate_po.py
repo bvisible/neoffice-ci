@@ -1043,11 +1043,13 @@ class TestTheFileIsFilledInPlace(unittest.TestCase):
     def test_a_quote_a_backslash_and_accents_are_escaped_as_the_file_format_wants(self):
         self._write(IN_PLACE_PO)
         word = 'Dites « bonjour » : "ok" \\ fini'
+        # the model's plain spaces are typeset on the way in (#3680): U+00A0 after « and before » and :
+        typeset = 'Dites « bonjour » : "ok" \\ fini'
         code, output, _ = self._run({"First empty": word})
         self.assertEqual(code, 0, output)
-        self.assertIn(r'msgstr "Dites « bonjour » : \"ok\" \\ fini"', self._text())
+        self.assertIn('msgstr "Dites « bonjour » : \\"ok\\" \\\\ fini"', self._text())
         first = {e.msgid: e.msgstr for e in polib.pofile(str(self.path))}["First empty"]
-        self.assertEqual(first, word)
+        self.assertEqual(first, typeset)
 
     def test_line_endings_are_kept(self):
         crlf = IN_PLACE_PO.replace("\n", "\r\n")
@@ -1109,6 +1111,44 @@ class TestTheFileIsFilledInPlace(unittest.TestCase):
         after = self._text()
         self.assertEqual(len(self._changed_lines(IN_PLACE_PO, after)), 1)
         self.assertIn(f'msgstr "{LONG_TRANSLATION}"\n', after)
+
+
+NBSP = " "
+
+
+class TestTheNightTypesetsFrench(unittest.TestCase):
+    """French sets a NON-BREAKING space before « ? ! : ; » » and after « « »; the model writes plain ones, and a plain
+    space lets the browser leave the sign alone at the start of a line (the Finance welcome, 2.12.2026; #3680)."""
+
+    ANSWER = "Voulez-vous continuer ? Oui : « Non » ; {0} !"
+    TYPESET = f"Voulez-vous continuer{NBSP}? Oui{NBSP}: «{NBSP}Non{NBSP}»{NBSP}; {{0}}{NBSP}!"
+
+    def _batch(self, lang):
+        with patch.object(translate_po, "_claude", return_value=_answer([(0, self.ANSWER)])):
+            return translate_po.translate_batch(["Do you want to continue? {0}"], lang, "sonnet")
+
+    def test_a_french_answer_is_typeset_before_it_is_written(self):
+        self.assertEqual(self._batch("fr"), {0: self.TYPESET})
+
+    def test_a_swiss_french_catalogue_is_typeset_too(self):
+        self.assertEqual(self._batch("fr_CH"), {0: self.TYPESET})
+
+    def test_another_language_keeps_its_own_spaces(self):
+        self.assertEqual(self._batch("de"), {0: self.ANSWER})
+
+    def test_the_night_writes_the_non_breaking_space_into_the_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            po = _po(Path(directory) / "fr.po", [("Continue?", "")])
+            answer = _answer([(0, "Continuer ?")])
+            argv = ["translate_po.py", str(po), "--locale", "fr"]
+            reply = _cli(stdout=json.dumps({"is_error": False, "result": answer}))
+            out = io.StringIO()
+            with patch.object(sys, "argv", argv), patch.object(translate_po.subprocess, "run", return_value=reply):
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    code = translate_po.main()
+            self.assertEqual(code, 0, out.getvalue())
+            self.assertIn(f'msgstr "Continuer{NBSP}?"', po.read_text(encoding="utf-8"))
+            self.assertNotIn('msgstr "Continuer ?"', po.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
