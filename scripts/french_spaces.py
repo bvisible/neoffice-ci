@@ -81,18 +81,20 @@ def _unescape(body: str) -> str:
 
 def read_msgstrs(text: str) -> list[tuple[int, str | None, str, int, str]]:
     """[(line of the msgstr, msgctxt, msgid, form, msgstr)] of a .po text, one per form (`msgstr[0]`, `msgstr[1]`…), the
-    continuation lines joined. Obsolete entries (`#~`) are comments here: never read. Enough of the format for this check."""
+    continuation lines joined: a long msgctxt, msgid or msgstr is wrapped over several lines by polib and Babel, and two
+    wrapped entries must not read as one key. Obsolete entries (`#~`) are comments here: never read. Enough of the format
+    for this check."""
     out: list[tuple[int, str | None, str, int, str]] = []
-    ctx: str | None = None
-    msgid = ""
+    ctx: list = [None]  # one-item holders, so that a continuation line can append to the field being read
+    msgid: list = [""]
     forms: dict[int, list] = {}  # form -> [line, text]
-    target: list | None = None  # where a continuation line goes: the msgstr being read, none for the other fields
+    target: tuple[list, int] | None = None  # (holder, index) of the field a continuation line goes to
 
     def flush() -> None:
-        nonlocal ctx, msgid, forms, target
+        nonlocal forms, target
         for form, (line, body) in forms.items():
-            out.append((line, ctx, msgid, form, body))
-        ctx, msgid, forms, target = None, "", {}, None
+            out.append((line, ctx[0], msgid[0], form, body))
+        ctx[0], msgid[0], forms, target = None, "", {}, None
 
     for number, raw in enumerate(text.split("\n"), start=1):
         line = raw.rstrip("\r")
@@ -102,23 +104,24 @@ def read_msgstrs(text: str) -> list[tuple[int, str | None, str, int, str]]:
             if name == "msgctxt":
                 if forms:
                     flush()
-                ctx = body
-                target = None
+                ctx[0] = body
+                target = (ctx, 0)
             elif name == "msgid":
                 if forms:
                     flush()
-                msgid = body
-                target = None
+                msgid[0] = body
+                target = (msgid, 0)
             elif name == "msgid_plural":
                 target = None
             else:
                 entry = [number, body]
                 forms[int(form) if form is not None else 0] = entry
-                target = entry
+                target = (entry, 1)
             continue
         if len(line) >= 2 and line.startswith('"') and line.endswith('"'):
             if target is not None:
-                target[1] += _unescape(line[1:-1])
+                holder, index = target
+                holder[index] += _unescape(line[1:-1])
             continue
         # a comment, an obsolete entry or a blank line: the entry is over
         if forms:
@@ -134,7 +137,7 @@ def defects(text: str) -> dict[tuple[str, str, int], tuple[int, str]]:
     return {
         (ctx or "", msgid, form): (line, msgstr)
         for line, ctx, msgid, form, msgstr in read_msgstrs(text)
-        if msgstr and plain_french_spaces(msgstr)
+        if msgstr and plain_french_spaces(msgstr) and (msgid or ctx)  # the header (empty msgid) is no translation
     }
 
 

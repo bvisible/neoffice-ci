@@ -90,6 +90,28 @@ class TestReadingACatalogue(unittest.TestCase):
         self.assertEqual([line for line, *_ in fs.read_msgstrs(text)][1], 8)
 
 
+class TestAWrappedKeyIsReadWhole(unittest.TestCase):
+    """polib and Babel wrap a long msgid or msgctxt over several lines: two such entries must not read as one key."""
+
+    TEXT = (
+        HEADER
+        + 'msgctxt "Long "\n"context"\nmsgid ""\n"First half "\n"second half ?"\nmsgstr "A ?"\n\n'
+        + 'msgid ""\n"Other long "\n"msgid"\nmsgstr "B ?"\n\n'
+    )
+
+    def test_a_wrapped_msgid_and_msgctxt_are_joined(self):
+        self.assertEqual(
+            [(ctx, msgid, msgstr) for _line, ctx, msgid, _form, msgstr in fs.read_msgstrs(self.TEXT)][1:],
+            [("Long context", "First half second half ?", "A ?"), (None, "Other long msgid", "B ?")],
+        )
+
+    def test_two_wrapped_entries_are_two_defects_and_the_header_is_none(self):
+        found = fs.defects(self.TEXT)
+        self.assertEqual(
+            sorted(found), [("", "Other long msgid", 0), ("Long context", "First half second half ?", 0)]
+        )
+
+
 class TestTheCheck(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
