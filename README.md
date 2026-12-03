@@ -90,6 +90,23 @@ is asked for it. A repository without the file sees nothing change. At commit ti
       - id: check-key-line
 ```
 
+In a repository that holds a `.scan-writers.json` (the writers of a `Document Scan`; `{"writers": []}` when it has
+none), the workflow refuses a writer of a scan that is not declared there with its verdict and reason: a write of the
+link (`linked_document`, `linked_doctype`), of `status = "Processed"`, of `status` or `ocr_status` beside `validate`,
+of the channel (`intake_channel`, `expense_claim`) or of the bundle fields (`bundle_reading`, `bundle_of`,
+`bundle_pages`, which four paths only write); a public function that receives a scan and creates a document; a patch
+that writes scans. A writer declared `refuses` calls `refuse_split_origin` or exits on `is_split_origin` before it
+writes, a new patch exits on `is_split_origin`, and the list of applied patches, frozen on the day
+`applied_patches_frozen_on` names, may lose lines, never gain one (`scripts/check_scan_writers.py`; its docstring
+gives the families, the verdicts and what is verified of each; `--inventory` lists every writer, declared or not,
+`--declare` prints the declarations to write). A PDF that holds several documents becomes one scan per document
+(neoffice-maintenance#3768), and nothing is ever made from the PDF itself. At commit time, in
+`.pre-commit-config.yaml`:
+
+```yaml
+      - id: check-scan-writers
+```
+
 A push whose files, since the last green run of its branch, are all documentation or translation catalogues
 (`*.md`, `docs/**`, `.claude/**`, `**/locale/*.po|pot`) does not run the heavy suite: a light job reads its
 catalogues the way `bench compile-po-to-mo` does (`scripts/ci_light_change.py`, `scripts/check_po_reads.py`). Any

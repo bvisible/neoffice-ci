@@ -415,6 +415,40 @@ jobs:
             echo "::warning::the key-line check could not be fetched: skipped"
           fi
 
+  # A PDF that holds several documents becomes one scan per document (neoffice-maintenance#3768), and nothing is ever
+  # made from the PDF itself, the origin. Every writer of a scan's link, processed state, states beside `validate`,
+  # channel or bundle fields, every public function that creates a document from a scan, and every patch that writes
+  # scans is declared in `.scan-writers.json` with its verdict; a writer that refuses an origin does so before it writes.
+  # Only a repository that holds the file is judged: the others see nothing change. The whole history is fetched: an
+  # applied patch is dated by the commit that registered it, and the list of applied patches is the one of the commit
+  # that froze it. A job of its own: a refused writer says nothing about the tests. A guard that cannot be fetched does
+  # not block. See scripts/check_scan_writers.py.
+  scan-writers:
+    runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    name: every writer of a scan is declared (${{ inputs.app }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.app_ref || github.sha }}
+
+      - name: Read the writers of a scan
+        run: |
+          if [ ! -f .scan-writers.json ]; then
+            echo "no .scan-writers.json in this repository: nothing is watched"
+            exit 0
+          fi
+          # Without the history the applied patches are not compared with it; the rest is judged all the same.
+          if [ "$(git rev-parse --is-shallow-repository)" = true ] && ! git fetch -q --unshallow origin; then
+            echo "::warning::the history could not be fetched: the applied patches are not compared with it"
+          fi
+          if curl -sfL -o /tmp/check_scan_writers.py \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_scan_writers.py; then
+            python3 /tmp/check_scan_writers.py --root .
+          else
+            echo "::warning::the scan-writers check could not be fetched: skipped"
+          fi
+
   # A nightly on an app nobody touched proves nothing and costs ~12 minutes of the
   # account's Actions allowance. This gate asks the hub what was last proven green
   # and skips the heavy job when the tree has not moved since. It asks the HUB and

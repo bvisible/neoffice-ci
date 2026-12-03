@@ -35,3 +35,9 @@
   entry: scripts/check_key_line.py --message
   language: script
   stages: [commit-msg]
+- id: check-scan-writers
+  name: every writer of a scan's link, states, channel and bundle is declared
+  description: In a repository that holds a .scan-writers.json, every write of a Document Scan's link, processed state, states beside validate, channel or bundle fields, every creator from a scan and every patch that writes scans is declared with its verdict, and a writer that refuses a split PDF refuses before it writes.
+  entry: scripts/check_scan_writers.py
+  language: script
+  files: (\.(py|js)$|(^|/)\.scan-writers\.json$|(^|/)patches\.txt$)
