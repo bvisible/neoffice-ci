@@ -56,6 +56,11 @@ on:
         required: false
         type: string
         default: ""
+      pytest_timeout_seconds:
+        description: "Ceiling of each pytest path, in seconds. 900 fits most apps; a suite that runs longer asks for more (nora: 690 to 960 s, stopped at 900 with 0 failure on 2026-12-07, neoffice-maintenance#3941). The step names a stop on this ceiling."
+        required: false
+        type: number
+        default: 900
       upstream_preview:
         description: "Bench-init on UPSTREAM frappe/frappe + frappe/erpnext (version-15) instead of our forks — measures what the pending fork upgrade will cost (tracker #138). Reports to a separate [CI amont] issue."
         required: false
@@ -1197,9 +1202,21 @@ jobs:
           set -o pipefail
           ../env/bin/pip install --quiet pytest
           rc=0
+          ceiling=${{ inputs.pytest_timeout_seconds }}
           for p in ${{ inputs.pytest_paths }}; do
             echo "==== pytest $p"
-            timeout 900 ../env/bin/python -m pytest "../apps/${{ inputs.app }}/$p" -q -p no:cacheprovider --tb=short 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || rc=1
+            # The exit code of `timeout` is kept apart: 124 means the ceiling stopped the suite, not a failing test
+            # (neoffice-maintenance#3941: "10085 passed" in 958 s, and a red job that sent the reader to the code).
+            { timeout "$ceiling" ../env/bin/python -m pytest "../apps/${{ inputs.app }}/$p" -q -p no:cacheprovider --tb=short; echo $? > "$RUNNER_TEMP/pytest-rc"; } 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || true
+            prc=$(cat "$RUNNER_TEMP/pytest-rc" 2>/dev/null || echo 1)
+            if [ "$prc" = 124 ]; then
+              msg="pytest $p stopped at its ceiling of ${ceiling} s (exit 124), not on a failing test: raise pytest_timeout_seconds in the app's tests.yml"
+              echo "::error title=pytest ceiling::$msg"
+              echo "$msg" >> "$RUNNER_TEMP/pytest-output.log"
+              rc=1
+            elif [ "$prc" != 0 ]; then
+              rc=1
+            fi
           done
           exit $rc
 
@@ -1738,9 +1755,21 @@ jobs:
           set -o pipefail
           ../env/bin/pip install --quiet pytest
           rc=0
+          ceiling=${{ inputs.pytest_timeout_seconds }}
           for p in ${{ inputs.pytest_paths }}; do
             echo "==== pytest $p"
-            timeout 900 ../env/bin/python -m pytest "../apps/${{ inputs.app }}/$p" -q -p no:cacheprovider --tb=short 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || rc=1
+            # The exit code of `timeout` is kept apart: 124 means the ceiling stopped the suite, not a failing test
+            # (neoffice-maintenance#3941: "10085 passed" in 958 s, and a red job that sent the reader to the code).
+            { timeout "$ceiling" ../env/bin/python -m pytest "../apps/${{ inputs.app }}/$p" -q -p no:cacheprovider --tb=short; echo $? > "$RUNNER_TEMP/pytest-rc"; } 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || true
+            prc=$(cat "$RUNNER_TEMP/pytest-rc" 2>/dev/null || echo 1)
+            if [ "$prc" = 124 ]; then
+              msg="pytest $p stopped at its ceiling of ${ceiling} s (exit 124), not on a failing test: raise pytest_timeout_seconds in the app's tests.yml"
+              echo "::error title=pytest ceiling::$msg"
+              echo "$msg" >> "$RUNNER_TEMP/pytest-output.log"
+              rc=1
+            elif [ "$prc" != 0 ]; then
+              rc=1
+            fi
           done
           exit $rc
 
