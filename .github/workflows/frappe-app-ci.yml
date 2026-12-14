@@ -129,6 +129,14 @@ on:
         required: false
         type: boolean
         default: true
+      lane:
+        description: >-
+          Name of a partial pass that reports (a-z, 0-9 and -, e.g. drive): part of an app, on apps of its own. Its red
+          opens a tracker issue of its own and only a green run of the same lane closes it; it records no green commit
+          for the whole suite, and the gate never skips it. Empty = the repository's suite.
+        required: false
+        type: string
+        default: ''
       parallel_runner:
         description: >-
           Run the suite with `bench run-parallel-tests --total-builds 1` instead of `run-tests --app`.
@@ -542,6 +550,7 @@ jobs:
           UPSTREAM: ${{ inputs.upstream_preview }}
           FRAPPE_MAJOR: ${{ inputs.frappe_major }}
           REPORT: ${{ inputs.report_to_tracker }}
+          LANE: ${{ inputs.lane }}
           # A green run older than this is replayed even with no new commit, so drift
           # in the frappe/erpnext forks, the runner image or a dependency still gets
           # caught. One week: replaying every app weekly costs almost nothing.
@@ -566,8 +575,8 @@ jobs:
 
           # A partial pass of a repository (report_to_tracker: false, some of its tests on apps of their own): the
           # green the hub remembers is the whole suite's, which does not play them, so it cannot speak for them.
-          if [ "$REPORT" = "false" ]; then
-            decide true "partial pass (report_to_tracker: false): the whole suite's green does not cover it — always runs"
+          if [ "$REPORT" = "false" ] || [ -n "$LANE" ]; then
+            decide true "partial pass (lane or report_to_tracker: false): the whole suite's green does not cover it — always runs"
           fi
 
           if [ "$EVENT" != "schedule" ] && [ "$EVENT" != "push" ]; then
@@ -685,7 +694,7 @@ jobs:
     if: ${{ !cancelled() && needs.gate.outputs.run != 'false' && vars.CI_RUNNER != 'neoffice-mini' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.tests_timeout_minutes }}
-    name: build + tests (${{ inputs.app }})
+    name: build + tests (${{ inputs.app }})${{ inputs.lane && format(' [lane:{0}]', inputs.lane) || '' }}
 
     services:
       redis-cache:
@@ -1403,6 +1412,7 @@ jobs:
             --data-urlencode "conclusion=${{ job.status }}" \
             --data-urlencode "ref=${{ github.ref_name }}" \
             --data-urlencode "upstream=${{ inputs.upstream_preview }}" \
+            --data-urlencode "lane=${{ inputs.lane }}" \
             --data-urlencode "summary=${SUMMARY}" 2>&1) || true
           echo "$resp"
           if ! printf '%s' "$resp" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("message", {}).get("ok") else 1)' 2>/dev/null; then
@@ -1427,7 +1437,7 @@ jobs:
     # Waiting for a place counts in a job's time: the ceiling is the wait (five hours at most: a wait that gives up
     # would report a red run that says nothing of the code) plus the suite, whose long steps keep their own ceiling.
     timeout-minutes: 360
-    name: build + tests (${{ inputs.app }}, neoffice-mini)
+    name: build + tests (${{ inputs.app }}, neoffice-mini)${{ inputs.lane && format(' [lane:{0}]', inputs.lane) || '' }}
 
     steps:
       - name: Take a place on the CI machine (four heavy suites at most at once)
@@ -1986,6 +1996,7 @@ jobs:
             --data-urlencode "conclusion=${{ job.status }}" \
             --data-urlencode "ref=${{ github.ref_name }}" \
             --data-urlencode "upstream=${{ inputs.upstream_preview }}" \
+            --data-urlencode "lane=${{ inputs.lane }}" \
             --data-urlencode "summary=${SUMMARY}" 2>&1) || true
           echo "$resp"
           if ! printf '%s' "$resp" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("message", {}).get("ok") else 1)' 2>/dev/null; then

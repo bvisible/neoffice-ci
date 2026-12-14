@@ -42,7 +42,7 @@ def gnu_date():
 
 @unittest.skipUnless(shutil.which("bash") and gnu_date(), "needs bash and GNU date (the runner's)")
 class TestTheGate(unittest.TestCase):
-    def decide(self, upstream, frappe_major="", report="true"):
+    def decide(self, upstream, frappe_major="", report="true", lane=""):
         """Run the gate on a schedule where nothing of the app nor of bvisible/frappe moved since a green run of
         yesterday; return what it wrote to GITHUB_OUTPUT."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -74,6 +74,7 @@ class TestTheGate(unittest.TestCase):
                 "UPSTREAM": "true" if upstream else "false",
                 "FRAPPE_MAJOR": frappe_major,
                 "REPORT": report,
+                "LANE": lane,
                 "MAX_AGE_DAYS": "7",
                 "GITHUB_OUTPUT": str(output),
                 "GITHUB_STEP_SUMMARY": str(summary),
@@ -104,6 +105,12 @@ class TestTheGate(unittest.TestCase):
         self.assertEqual(decided["run"], "true", decided["reason"])
         self.assertIn("partial pass", decided["reason"])
 
+    def test_a_pass_with_a_lane_plays_its_tests_all_the_same(self):
+        """A lane reports to its own issue, and the remembered green still does not play its tests."""
+        decided = self.decide(upstream=False, lane="drive")
+        self.assertEqual(decided["run"], "true", decided["reason"])
+        self.assertIn("partial pass", decided["reason"])
+
 
 class TestTheInputReachesTheGate(unittest.TestCase):
     def test_the_gate_reads_the_input(self):
@@ -112,6 +119,7 @@ class TestTheInputReachesTheGate(unittest.TestCase):
         self.assertTrue("UPSTREAM: ${{ inputs.upstream_preview }}" in gate, "the gate does not read upstream_preview")
         self.assertTrue("FRAPPE_MAJOR: ${{ inputs.frappe_major }}" in gate, "the gate does not read frappe_major")
         self.assertTrue("REPORT: ${{ inputs.report_to_tracker }}" in gate, "the gate does not read report_to_tracker")
+        self.assertTrue("LANE: ${{ inputs.lane }}" in gate, "the gate does not read lane")
 
 
 if __name__ == "__main__":
