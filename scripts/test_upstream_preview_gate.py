@@ -42,7 +42,7 @@ def gnu_date():
 
 @unittest.skipUnless(shutil.which("bash") and gnu_date(), "needs bash and GNU date (the runner's)")
 class TestTheGate(unittest.TestCase):
-    def decide(self, upstream):
+    def decide(self, upstream, frappe_major=""):
         """Run the gate on a schedule where nothing of the app nor of bvisible/frappe moved since a green run of
         yesterday; return what it wrote to GITHUB_OUTPUT."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,6 +72,7 @@ class TestTheGate(unittest.TestCase):
                 "SHA": SHA,
                 "EVENT": "schedule",
                 "UPSTREAM": "true" if upstream else "false",
+                "FRAPPE_MAJOR": frappe_major,
                 "MAX_AGE_DAYS": "7",
                 "GITHUB_OUTPUT": str(output),
                 "GITHUB_STEP_SUMMARY": str(summary),
@@ -90,12 +91,19 @@ class TestTheGate(unittest.TestCase):
         self.assertEqual(decided["run"], "true", decided["reason"])
         self.assertIn("upstream", decided["reason"])
 
+    def test_a_bench_on_another_frappe_major_plays_its_tests_all_the_same(self):
+        """Its green is not the Frappe 15 one the hub remembers: the gate must not judge it by that one."""
+        decided = self.decide(upstream=False, frappe_major="16")
+        self.assertEqual(decided["run"], "true", decided["reason"])
+        self.assertIn("Frappe 16", decided["reason"])
+
 
 class TestTheInputReachesTheGate(unittest.TestCase):
     def test_the_gate_reads_the_input(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         gate = re.search(r"(?ms)^  gate:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n)", text).group(1)
         self.assertTrue("UPSTREAM: ${{ inputs.upstream_preview }}" in gate, "the gate does not read upstream_preview")
+        self.assertTrue("FRAPPE_MAJOR: ${{ inputs.frappe_major }}" in gate, "the gate does not read frappe_major")
 
 
 if __name__ == "__main__":

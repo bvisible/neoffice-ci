@@ -66,6 +66,19 @@ on:
         required: false
         type: boolean
         default: false
+      frappe_major:
+        description: >-
+          Test the app on ANOTHER Frappe major than the fleet's. Empty (the default): the fleet's bench, OUR frappe fork
+          version-15, exactly as before. "16": a bench on UPSTREAM frappe/frappe, frappe/erpnext and frappe/builder at the
+          tags of the Mac mini's reference bench (scripts/ci_frappe_target.sh: one place for the pins), with the throttle
+          of user creation lifted (Frappe 16 refuses the 61st user of the hour in a test, Frappe 15 skips it in tests).
+          The caller also passes `python-version: "3.14"` and `node_version: "24"` (the run stops at once if it does not),
+          and a dependency the script does not list is refused. A Frappe 16 run is NOT reported to the hub: the hub has no
+          key for it yet, and a report would close or open the Frappe 15 [CI] issue and record a last green that the gate
+          reads for Frappe 15. Its verdict is the run itself. Always runs (the gate never skips it): upstream moves on its own.
+        required: false
+        type: string
+        default: ""
       skip_build:
         description: "Commit-the-build SPA forks (pos_next, raven, wiki, helpdesk, crm, mint, builder…): their assets are committed, never built on instances — get-app with --skip-assets and no blocking build step. NB: bench still runs `yarn install` on a root package.json, so a root devDependency that needs a newer Node also needs node_version."
         required: false
@@ -502,6 +515,7 @@ jobs:
           SHA: ${{ github.sha }}
           EVENT: ${{ github.event_name }}
           UPSTREAM: ${{ inputs.upstream_preview }}
+          FRAPPE_MAJOR: ${{ inputs.frappe_major }}
           # A green run older than this is replayed even with no new commit, so drift
           # in the frappe/erpnext forks, the runner image or a dependency still gets
           # caught. One week: replaying every app weekly costs almost nothing.
@@ -516,6 +530,12 @@ jobs:
           # erpnextswiss run 43808393271). The preview exists to be measured: it runs at every pass.
           if [ "$UPSTREAM" = "true" ]; then
             decide true "upstream preview: tested against upstream frappe/erpnext, which move on their own — always runs"
+          fi
+
+          # A bench on another Frappe major is judged by neither green run below: they are the Frappe 15 ones, and
+          # the pinned upstream tags are the only thing that moves it. It is cheap to replay and it always runs.
+          if [ -n "$FRAPPE_MAJOR" ]; then
+            decide true "Frappe $FRAPPE_MAJOR: its own bench, never judged by the Frappe 15 green run — always runs"
           fi
 
           if [ "$EVENT" != "schedule" ] && [ "$EVENT" != "push" ]; then
@@ -728,6 +748,17 @@ jobs:
             printf 'retry() { "$@"; }\n' > ~/ci_retry.sh
           fi
 
+      - name: Frappe target (only when a Frappe major is asked)
+        # frappe_major: where that bench comes from and which Python and Node it needs, one file for every caller
+        # (scripts/ci_frappe_target.sh). No fallback: without the pins there is no bench to build.
+        if: ${{ inputs.frappe_major != '' }}
+        run: |
+          curl -sfL --retry 3 --retry-delay 5 -o ~/ci_frappe_target.sh \
+            https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_frappe_target.sh
+          # shellcheck source=/dev/null
+          . ~/ci_frappe_target.sh
+          ci_frappe_target "${{ inputs.frappe_major }}" "${{ inputs.python-version }}" "${{ inputs.node_version }}" "${{ inputs.upstream_preview }}"
+
       - name: Install MariaDB client and wkhtmltopdf (patched Qt build, as frappe's own CI)
         # The apt wkhtmltopdf is the unpatched-Qt build: it ignores frappe's switches and aborts
         # on the first asset it cannot fetch ("HostNotFoundError"); the wkhtmltox release build is
@@ -782,13 +813,19 @@ jobs:
             FRAPPE_PATH=https://github.com/frappe/frappe
             echo "UPSTREAM PREVIEW: frappe from $FRAPPE_PATH (erpnext from frappe/erpnext below)"
           fi
+          FRAPPE_BRANCH=version-15
+          if [ -n "${{ inputs.frappe_major }}" ]; then
+            # shellcheck source=/dev/null
+            . ~/ci_frappe_target.sh
+            ci_frappe_target "${{ inputs.frappe_major }}" "${{ inputs.python-version }}" "${{ inputs.node_version }}" "${{ inputs.upstream_preview }}" || exit 1
+          fi
           # A failed attempt leaves a half-built bench: each attempt starts from nothing. `bench init` is the last
           # command of the function because `set -e` is off inside a function that `retry` calls.
           init_bench() {
             rm -rf ~/frappe-bench
             bench init --skip-redis-config-generation --skip-assets \
               --frappe-path "$FRAPPE_PATH" \
-              --frappe-branch version-15 \
+              --frappe-branch "$FRAPPE_BRANCH" \
               --python "$(which python)" ~/frappe-bench
           }
           retry init_bench
@@ -895,6 +932,15 @@ jobs:
               retry bench get-app erpnext https://github.com/frappe/erpnext --branch version-15 --overwrite
               continue
             fi
+            # Another Frappe major: the dependencies are upstream's, at the tags that go with the pinned frappe.
+            if [ -n "${{ inputs.frappe_major }}" ]; then
+              # shellcheck source=/dev/null
+              . ~/ci_frappe_target.sh
+              src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep") || exit 1
+              get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite; }
+              retry get_dep_upstream
+              continue
+            fi
             # The repository is named with dashes or with underscores: both are tried inside ONE attempt, so the name
             # that does not exist (an immediate 404) never costs a wait.
             get_dep() {
@@ -938,7 +984,11 @@ jobs:
           bench --site test_site set-config mail_login test@example.com
           bench --site test_site set-config mail_password test
           # frappe throttles User creation at 60/min (throttle_user_creation); hrms tests create more
-          bench --site test_site set-config throttle_user_limit 1000 --parse   # --parse: an int, not the string "1000"
+          # Frappe 16 does not skip the throttle in a test (Frappe 15 does) and refuses the 61st user of the hour: a
+          # suite that creates a user per test is lifted far above what it creates (-p/--parse: an int, not a string).
+          throttle=1000
+          if [ -n "${{ inputs.frappe_major }}" ]; then throttle=100000; fi
+          bench --site test_site set-config throttle_user_limit "$throttle" --parse   # --parse: an int, not the string "1000"
           # PDF rendering resolves /assets URLs against host_name; the site name is not a host
           bench --site test_site set-config host_name http://127.0.0.1:8000
           # hrms creates the "Employee Self Service" User Type, whose install
@@ -1247,7 +1297,8 @@ jobs:
         # Debug walks never report either: their green says nothing about the
         # tests (a --debug-records job exits 0 even when the walk fails) — one
         # actually closed the erpnextswiss [CI] issue as "proof".
-        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records')
+        # A Frappe 16 run (frappe_major) reports nothing: see the input.
+        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && inputs.frappe_major == ''
         env:
           CI_SECRET: ${{ secrets.CI_REPORT_SECRET }}
         run: |
@@ -1393,6 +1444,17 @@ jobs:
             printf 'retry() { "$@"; }\n' > ~/ci_retry.sh
           fi
 
+      - name: Frappe target (only when a Frappe major is asked)
+        # frappe_major: where that bench comes from and which Python and Node it needs, one file for every caller
+        # (scripts/ci_frappe_target.sh). No fallback: without the pins there is no bench to build.
+        if: ${{ inputs.frappe_major != '' }}
+        run: |
+          curl -sfL --retry 3 --retry-delay 5 -o ~/ci_frappe_target.sh \
+            https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_frappe_target.sh
+          # shellcheck source=/dev/null
+          . ~/ci_frappe_target.sh
+          ci_frappe_target "${{ inputs.frappe_major }}" "${{ inputs.python-version }}" "${{ inputs.node_version }}" "${{ inputs.upstream_preview }}"
+
       - name: MariaDB client, Redis and wkhtmltopdf of the machine (installed once, nothing installed here)
         # The machine carries what the step `Install MariaDB client and wkhtmltopdf` installs on a GitHub runner:
         # MariaDB 10.6 (server and client), wkhtmltopdf 0.12.6.1 with patched Qt, the xfonts. This only says so.
@@ -1418,11 +1480,17 @@ jobs:
             FRAPPE_PATH=https://github.com/frappe/frappe
             echo "UPSTREAM PREVIEW: frappe from $FRAPPE_PATH (erpnext from frappe/erpnext below)"
           fi
+          FRAPPE_BRANCH=version-15
+          if [ -n "${{ inputs.frappe_major }}" ]; then
+            # shellcheck source=/dev/null
+            . ~/ci_frappe_target.sh
+            ci_frappe_target "${{ inputs.frappe_major }}" "${{ inputs.python-version }}" "${{ inputs.node_version }}" "${{ inputs.upstream_preview }}" || exit 1
+          fi
           init_bench() {
             rm -rf ~/frappe-bench
             bench init --skip-redis-config-generation --skip-assets \
               --frappe-path "$FRAPPE_PATH" \
-              --frappe-branch version-15 \
+              --frappe-branch "$FRAPPE_BRANCH" \
               --python "$PYTHON" ~/frappe-bench
           }
           retry init_bench
@@ -1501,6 +1569,15 @@ jobs:
               retry bench get-app erpnext https://github.com/frappe/erpnext --branch version-15 --overwrite
               continue
             fi
+            # Another Frappe major: the dependencies are upstream's, at the tags that go with the pinned frappe.
+            if [ -n "${{ inputs.frappe_major }}" ]; then
+              # shellcheck source=/dev/null
+              . ~/ci_frappe_target.sh
+              src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep") || exit 1
+              get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite; }
+              retry get_dep_upstream
+              continue
+            fi
             get_dep() {
               bench get-app "$dep" "${AUTH}bvisible/${dep//_/-}" --branch version-15 --overwrite \
                 || bench get-app "$dep" "${AUTH}bvisible/${dep}" --branch version-15 --overwrite
@@ -1537,7 +1614,11 @@ jobs:
           bench --site test_site set-config mail_server smtp.example.com
           bench --site test_site set-config mail_login test@example.com
           bench --site test_site set-config mail_password test
-          bench --site test_site set-config throttle_user_limit 1000 --parse   # --parse: an int, not the string "1000"
+          # Frappe 16 does not skip the throttle in a test (Frappe 15 does) and refuses the 61st user of the hour: a
+          # suite that creates a user per test is lifted far above what it creates (-p/--parse: an int, not a string).
+          throttle=1000
+          if [ -n "${{ inputs.frappe_major }}" ]; then throttle=100000; fi
+          bench --site test_site set-config throttle_user_limit "$throttle" --parse   # --parse: an int, not the string "1000"
           # PDF rendering resolves /assets URLs against host_name: the place's own port, served by the stub below.
           bench --site test_site set-config host_name "http://127.0.0.1:$CI_ASSET_PORT"
           if [[ ",${{ inputs.install_apps }}," == *,hrms,* || "${{ inputs.app }}" == "hrms" ]]; then
@@ -1790,7 +1871,8 @@ jobs:
           node --test "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/js-test-output.log"
 
       - name: Report to the fleet tracker (via the hub)
-        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records')
+        # A Frappe 16 run (frappe_major) reports nothing: see the input.
+        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && inputs.frappe_major == ''
         env:
           CI_SECRET: ${{ secrets.CI_REPORT_SECRET }}
         run: |
