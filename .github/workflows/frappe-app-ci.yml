@@ -121,6 +121,14 @@ on:
         required: false
         type: number
         default: 45
+      report_to_tracker:
+        description: >-
+          false = this call opens and closes no tracker issue. The hub keys an issue by repository: a second call for the
+          same repository (part of an app, on its own apps) would close on its green the issue a red of the whole suite
+          opened.
+        required: false
+        type: boolean
+        default: true
       parallel_runner:
         description: >-
           Run the suite with `bench run-parallel-tests --total-builds 1` instead of `run-tests --app`.
@@ -1329,7 +1337,7 @@ jobs:
         # tests (a --debug-records job exits 0 even when the walk fails) — one
         # actually closed the erpnextswiss [CI] issue as "proof".
         # A Frappe 16 run (frappe_major) reports nothing: see the input.
-        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && inputs.frappe_major == ''
+        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && inputs.frappe_major == '' && inputs.report_to_tracker
         env:
           CI_SECRET: ${{ secrets.CI_REPORT_SECRET }}
         run: |
@@ -1917,7 +1925,7 @@ jobs:
 
       - name: Report to the fleet tracker (via the hub)
         # A Frappe 16 run (frappe_major) reports nothing: see the input.
-        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && inputs.frappe_major == ''
+        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && inputs.frappe_major == '' && inputs.report_to_tracker
         env:
           CI_SECRET: ${{ secrets.CI_REPORT_SECRET }}
         run: |
