@@ -42,7 +42,7 @@ def gnu_date():
 
 @unittest.skipUnless(shutil.which("bash") and gnu_date(), "needs bash and GNU date (the runner's)")
 class TestTheGate(unittest.TestCase):
-    def decide(self, upstream, frappe_major=""):
+    def decide(self, upstream, frappe_major="", report="true"):
         """Run the gate on a schedule where nothing of the app nor of bvisible/frappe moved since a green run of
         yesterday; return what it wrote to GITHUB_OUTPUT."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -73,6 +73,7 @@ class TestTheGate(unittest.TestCase):
                 "EVENT": "schedule",
                 "UPSTREAM": "true" if upstream else "false",
                 "FRAPPE_MAJOR": frappe_major,
+                "REPORT": report,
                 "MAX_AGE_DAYS": "7",
                 "GITHUB_OUTPUT": str(output),
                 "GITHUB_STEP_SUMMARY": str(summary),
@@ -97,6 +98,12 @@ class TestTheGate(unittest.TestCase):
         self.assertEqual(decided["run"], "true", decided["reason"])
         self.assertIn("Frappe 16", decided["reason"])
 
+    def test_a_partial_pass_plays_its_tests_all_the_same(self):
+        """The remembered green is the whole suite's, which does not play them (the theme's nightly Drive pass)."""
+        decided = self.decide(upstream=False, report="false")
+        self.assertEqual(decided["run"], "true", decided["reason"])
+        self.assertIn("partial pass", decided["reason"])
+
 
 class TestTheInputReachesTheGate(unittest.TestCase):
     def test_the_gate_reads_the_input(self):
@@ -104,6 +111,7 @@ class TestTheInputReachesTheGate(unittest.TestCase):
         gate = re.search(r"(?ms)^  gate:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n)", text).group(1)
         self.assertTrue("UPSTREAM: ${{ inputs.upstream_preview }}" in gate, "the gate does not read upstream_preview")
         self.assertTrue("FRAPPE_MAJOR: ${{ inputs.frappe_major }}" in gate, "the gate does not read frappe_major")
+        self.assertTrue("REPORT: ${{ inputs.report_to_tracker }}" in gate, "the gate does not read report_to_tracker")
 
 
 if __name__ == "__main__":

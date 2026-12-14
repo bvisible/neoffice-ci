@@ -123,9 +123,9 @@ on:
         default: 45
       report_to_tracker:
         description: >-
-          false = this call opens and closes no tracker issue. The hub keys an issue by repository: a second call for the
-          same repository (part of an app, on its own apps) would close on its green the issue a red of the whole suite
-          opened.
+          false = this call is a partial pass (part of an app, on apps of its own). It opens and closes no tracker
+          issue: the hub keys an issue by repository, so its green would close the issue a red of the whole suite
+          opened. And the gate never skips it: the last green run the hub remembers is the whole suite's.
         required: false
         type: boolean
         default: true
@@ -541,6 +541,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           UPSTREAM: ${{ inputs.upstream_preview }}
           FRAPPE_MAJOR: ${{ inputs.frappe_major }}
+          REPORT: ${{ inputs.report_to_tracker }}
           # A green run older than this is replayed even with no new commit, so drift
           # in the frappe/erpnext forks, the runner image or a dependency still gets
           # caught. One week: replaying every app weekly costs almost nothing.
@@ -561,6 +562,12 @@ jobs:
           # the pinned upstream tags are the only thing that moves it. It is cheap to replay and it always runs.
           if [ -n "$FRAPPE_MAJOR" ]; then
             decide true "Frappe $FRAPPE_MAJOR: its own bench, never judged by the Frappe 15 green run — always runs"
+          fi
+
+          # A partial pass of a repository (report_to_tracker: false, some of its tests on apps of their own): the
+          # green the hub remembers is the whole suite's, which does not play them, so it cannot speak for them.
+          if [ "$REPORT" = "false" ]; then
+            decide true "partial pass (report_to_tracker: false): the whole suite's green does not cover it — always runs"
           fi
 
           if [ "$EVENT" != "schedule" ] && [ "$EVENT" != "push" ]; then
