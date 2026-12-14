@@ -35,6 +35,7 @@ DEFAULTS = {
     "upstream_preview": "false",
     "frappe_major": "",
     "skip_build": "false",
+    "switch_on_keys": "",
 }
 SIXTEEN = {"python-version": "3.14", "node_version": "24", "frappe_major": "16"}
 
