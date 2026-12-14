@@ -88,6 +88,14 @@ on:
         required: false
         type: string
         default: ""
+      also_compile:
+        description: >-
+          Other apps whose catalogues are compiled after the app's own, comma-separated. Nothing here compiles `frappe`'s,
+          while an instance compiles every app's: a test that places an order in Arabic read the English words. Empty (the
+          default): only the app's catalogues are compiled.
+        required: false
+        type: string
+        default: ""
       skip_build:
         description: "Commit-the-build SPA forks (pos_next, raven, wiki, helpdesk, crm, mint, builder…): their assets are committed, never built on instances — get-app with --skip-assets and no blocking build step. NB: bench still runs `yarn install` on a root package.json, so a root devDependency that needs a newer Node also needs node_version."
         required: false
@@ -1136,6 +1144,12 @@ jobs:
         working-directory: /home/runner/frappe-bench
         run: |
           bench compile-po-to-mo --app ${{ inputs.app }} --force || echo "::warning::the catalogues of ${{ inputs.app }} did not compile"
+          IFS=',' read -ra OTHERS <<< "${{ inputs.also_compile }}"
+          for other in "${OTHERS[@]}"; do
+            other="$(echo "$other" | xargs)"
+            [ -z "$other" ] && continue
+            bench compile-po-to-mo --app "$other" --force || echo "::warning::the catalogues of $other did not compile"
+          done
           bench --site test_site clear-cache
 
       - name: Debug test records (test_args starts with --debug-records)
@@ -1746,6 +1760,12 @@ jobs:
         working-directory: ${{ env.BENCH }}
         run: |
           bench compile-po-to-mo --app ${{ inputs.app }} --force || echo "::warning::the catalogues of ${{ inputs.app }} did not compile"
+          IFS=',' read -ra OTHERS <<< "${{ inputs.also_compile }}"
+          for other in "${OTHERS[@]}"; do
+            other="$(echo "$other" | xargs)"
+            [ -z "$other" ] && continue
+            bench compile-po-to-mo --app "$other" --force || echo "::warning::the catalogues of $other did not compile"
+          done
           bench --site test_site clear-cache
 
       - name: Debug test records (test_args starts with --debug-records)
