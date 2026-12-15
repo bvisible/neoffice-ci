@@ -76,18 +76,13 @@ members, what it does and why it is there. A declaration is accepted (who, when)
 the repository opted in, which nobody accepted, with the issue that follows it); either way the list is frozen: a
 declared list that gains a word is refused, it may lose words freely (`scripts/check_word_lists.py`; `--inventory`
 lists the stock, `--declare` prints the declarations to write). The stock is judged too: an old list is the model the
-next one is copied from. The workflow also reads the commits that touch such a path: each names the site key that
-guards the change (`scripts/check_key_line.py`: `Key: <site key>`, or `Key: none, <why nothing changes for a
-customer>, reviewed by <who>`), from the day `key_line_since` names; a commit made before `key_line_blocks_from` is
-only said as a warning, since a pushed message can no longer be corrected. The line is asked where code changes:
-not for a test, not for a change of comments only, not for a path watched for its lists only (`"key_line": false`
-on its entry). In a file that mixes what the assistant books with everything else, the entry names the functions
-that ask for the line, each with its reason: a commit that changes one of them, or a function of the file they run,
-is asked for it. A repository without the file sees nothing change. At commit time, in `.pre-commit-config.yaml`:
+next one is copied from. The key line a commit once had to hold on such a path is retired (15.12.2026): a change
+ships switched on everywhere once its tests pass and a measure shows it does at least as well as before, with no site
+key; `scripts/check_key_line.py` is a stub that always succeeds, so that an older gate does not block a push. A
+repository without the file sees nothing change. At commit time, in `.pre-commit-config.yaml`:
 
 ```yaml
       - id: check-word-lists
-      - id: check-key-line
 ```
 
 In a repository that holds a `.scan-writers.json` (the writers of a `Document Scan`; `{"writers": []}` when it has
