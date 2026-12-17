@@ -481,6 +481,36 @@ jobs:
             echo "::warning::the scan-writers check could not be fetched: skipped"
           fi
 
+  # No site_config key switches a feature (rule N4, 15.12.2026): what goes out is switched on for every client, once its
+  # tests pass and a measure shows it does at least as well as before. A change behind a key ships off, runs on the
+  # test instance and nowhere else, and the clients find nothing of what the team said exists. Only a repository that
+  # holds a `.site-keys.json` is judged: the others see nothing change. Every read of the site's configuration in its
+  # code is declared there with its kind (a secret, an address, the identity of the instance, a setting, the offer, a
+  # business app, a kill switch) and who accepted it, or is the stock the repository had the day it opted in, which
+  # is to be removed. A job of its own: a refused key says nothing about the tests. A guard that cannot be fetched
+  # does not block. See scripts/check_site_keys.py.
+  site-keys:
+    runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    name: no site key switches a feature (${{ inputs.app }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.app_ref || github.sha }}
+
+      - name: Read the keys of the site that the code reads
+        run: |
+          if [ ! -f .site-keys.json ]; then
+            echo "no .site-keys.json in this repository: nothing is watched"
+            exit 0
+          fi
+          if curl -sfL -o /tmp/check_site_keys.py \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_site_keys.py; then
+            python3 /tmp/check_site_keys.py --root .
+          else
+            echo "::warning::the site-keys check could not be fetched: skipped"
+          fi
+
   # A nightly on an app nobody touched proves nothing and costs ~12 minutes of the
   # account's Actions allowance. This gate asks the hub what was last proven green
   # and skips the heavy job when the tree has not moved since. It asks the HUB and

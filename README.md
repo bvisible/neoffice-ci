@@ -102,6 +102,21 @@ gives the families, the verdicts and what is verified of each; `--inventory` lis
       - id: check-scan-writers
 ```
 
+In a repository that holds a `.site-keys.json`, the workflow refuses a read of the site's configuration that is not
+declared there (rule N4, 15.12.2026: no key switches a feature, what goes out is switched on for every client). Every
+key the code reads (`frappe.conf.get("k")`, `frappe.conf["k"]`, `frappe.conf.k`, `"k" in frappe.conf`, the same on
+`frappe.local.conf` and `frappe.get_site_config()`, on a name that holds them, and on a key held in a constant or a
+table) is declared with its kind (secret, endpoint, identity, setting, offer, kill-switch, business-app, frappe or
+feature) and its reason. A key is either accepted by an owner named in the file, or inherited: the stock the repository
+had on the day it opted in, accepted by nobody; a `feature` key is never accepted, only inherited, with what removes it. A key
+read with a name the check cannot see is a dynamic read: its function is declared too, and its callers' literal keys are
+judged (`scripts/check_site_keys.py`; its docstring gives the file, `--inventory` lists every key, declared or not).
+At commit time, in `.pre-commit-config.yaml`:
+
+```yaml
+      - id: check-site-keys
+```
+
 A push whose files, since the last green run of its branch, are all documentation or translation catalogues
 (`*.md`, `docs/**`, `.claude/**`, `**/locale/*.po|pot`) does not run the heavy suite: a light job reads its
 catalogues the way `bench compile-po-to-mo` does (`scripts/ci_light_change.py`, `scripts/check_po_reads.py`). Any

@@ -35,3 +35,9 @@
   entry: scripts/check_scan_writers.py
   language: script
   files: (\.(py|js)$|(^|/)\.scan-writers\.json$|(^|/)patches\.txt$)
+- id: check-site-keys
+  name: no site key switches a feature
+  description: In a repository that holds a .site-keys.json, every read of the site's configuration is declared there with its kind, its reason and who accepted it, or is the stock to be removed; a key that switches a feature is never accepted.
+  entry: scripts/check_site_keys.py
+  language: script
+  files: (\.py$|(^|/)\.site-keys\.json$)
