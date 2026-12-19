@@ -859,7 +859,11 @@ jobs:
         run: |
           # shellcheck source=/dev/null
           . ~/ci_retry.sh
-          retry pip install frappe-bench
+          # bench stays below 5.32: 5.32.0 (2026-12-18) refuses an app whose package.json declares pnpm as its package
+          # manager unless pnpm is installed, and the night after it every run that builds suite (or an app that installs
+          # it as a dependency) went red ("suite needs pnpm"). The fleet runs bench 5.28 (osiris, 2026-12-19): the CI keeps
+          # the bench it mirrors. Lift the cap the day the fleet's bench moves past 5.31.
+          retry pip install "frappe-bench<5.32"
           FRAPPE_PATH=https://github.com/bvisible/frappe
           if [ "${{ inputs.upstream_preview }}" = "true" ]; then
             FRAPPE_PATH=https://github.com/frappe/frappe
@@ -1539,7 +1543,11 @@ jobs:
           # bench goes into a venv of this runner: setup-python's interpreter is shared by every runner of the machine.
           PYTHON="$pythonLocation/bin/python"
           "$PYTHON" -m venv ~/bench-cli
-          retry ~/bench-cli/bin/pip install --quiet frappe-bench
+          # bench stays below 5.32: 5.32.0 (2026-12-18) refuses an app whose package.json declares pnpm as its package
+          # manager unless pnpm is installed, and the night after it every run that builds suite (or an app that installs
+          # it as a dependency) went red ("suite needs pnpm"). The fleet runs bench 5.28 (osiris, 2026-12-19): the CI keeps
+          # the bench it mirrors. Lift the cap the day the fleet's bench moves past 5.31.
+          retry ~/bench-cli/bin/pip install --quiet "frappe-bench<5.32"
           export PATH="$HOME/bench-cli/bin:$PATH"
           echo "$HOME/bench-cli/bin" >> "$GITHUB_PATH"
           FRAPPE_PATH=https://github.com/bvisible/frappe
