@@ -71,6 +71,57 @@ class TestWhatItRefuses(unittest.TestCase):
         self.assertEqual(out.stdout, "")
 
 
+class TestOurOwnBranches(unittest.TestCase):
+    """fleet-16: what the fleet runs after its move. `git ls-remote` is replaced by a table of repositories."""
+
+    REMOTE = """
+export CI_FLEET_16_WAIT=0
+git() {
+  [ "$1 $2" = "ls-remote --heads" ] || { echo "unexpected: git $*" >&2; return 9; }
+  case "$3" in
+    */bvisible/erpnext) printf 'aaa\\trefs/heads/version-15\\nbbb\\trefs/heads/version-16\\n' ;;
+    */bvisible/neoffice-theme) printf 'ccc\\trefs/heads/version-15\\n' ;;
+    */bvisible/swisspost_barcode) printf 'ddd\\trefs/heads/version-15\\n' ;;
+    */bvisible/nothing) : ;;
+    *) return 128 ;;
+  esac
+}
+"""
+
+    def source(self, dep, auth=""):
+        return run(f"{self.REMOTE}\nci_frappe_dependency fleet-16 {dep} '{auth}'")
+
+    def test_frappe_is_our_fork_at_version_16(self):
+        out = run('ci_frappe_target fleet-16 3.14 24 false && echo "$FRAPPE_PATH $FRAPPE_BRANCH"')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(out.stdout.splitlines()[-1], "https://github.com/bvisible/frappe version-16")
+
+    def test_a_fork_is_taken_at_version_16(self):
+        self.assertEqual(self.source("erpnext").stdout.strip(), "https://github.com/bvisible/erpnext version-16")
+
+    def test_an_app_with_one_branch_is_taken_at_version_15(self):
+        self.assertEqual(self.source("neoffice_theme").stdout.strip(), "https://github.com/bvisible/neoffice-theme version-15")
+
+    def test_a_repository_named_with_underscores_is_found(self):
+        self.assertEqual(self.source("swisspost_barcode").stdout.strip(), "https://github.com/bvisible/swisspost_barcode version-15")
+
+    def test_a_private_app_is_read_with_the_token_and_the_refusal_does_not_show_it(self):
+        auth = "https://x-access-token:SECRET@github.com/"
+        self.assertEqual(self.source("neoffice_theme", auth).stdout.strip(), f"{auth}bvisible/neoffice-theme version-15")
+        out = self.source("unknown_app", auth)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertEqual(out.stdout, "")
+        self.assertIn("::error::bvisible/unknown_app", out.stderr)
+        self.assertNotIn("SECRET", out.stderr)
+
+    def test_a_repository_without_either_branch_is_refused(self):
+        self.assertNotEqual(self.source("nothing").returncode, 0)
+
+    def test_it_needs_the_python_and_the_node_of_frappe_16_too(self):
+        self.assertIn("needs Python 3.14", run("ci_frappe_target fleet-16 3.12 24 false").stdout)
+        self.assertIn("needs Node 24", run("ci_frappe_target fleet-16 3.14 22 false").stdout)
+
+
 class TestTheFileItself(unittest.TestCase):
     def test_every_pin_is_declared_once(self):
         text = Path(HELPER).read_text(encoding="utf-8")

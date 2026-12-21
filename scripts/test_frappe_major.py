@@ -233,6 +233,9 @@ class TestWhatTheStepsAreSkippedFor(unittest.TestCase):
                 )
                 condition = re.search(r"(?m)^        if: (.+)$", step.group(1)).group(1)
                 self.assertIn("inputs.frappe_major == ''", condition)
+                # our own branches report, in a lane only: their issue is not the one of Frappe 15
+                self.assertIn("(inputs.frappe_major == 'fleet-16' && inputs.lane != '')", condition)
+                self.assertEqual(condition.count("frappe_major"), 2)
                 self.assertIn("(success() || failure())", condition)
 
     def test_both_test_jobs_handle_the_input_the_same_way(self):
@@ -243,6 +246,15 @@ class TestWhatTheStepsAreSkippedFor(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertEqual(github.count(needle), 1)
                 self.assertEqual(machine.count(needle), 1)
+
+    def test_erpnext_gets_its_test_data_on_both_majors(self):
+        for name in ("tests", "tests-mini"):
+            with self.subTest(job=name):
+                script = step_script(job(self.text, name), "Bootstrap erpnext test data")
+                major, _, fleet = script[script.index('if [ -n "${{ inputs.frappe_major }}" ]') :].partition("else\n")
+                self.assertIn("ci_erpnext_16_test_data.py test_site", major)
+                self.assertNotIn("before_tests\n", major)
+                self.assertIn("execute erpnext.setup.utils.before_tests", fleet)
 
     def test_both_jobs_install_the_helper_before_they_use_it(self):
         for name in ("tests", "tests-mini"):

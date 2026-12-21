@@ -49,9 +49,14 @@ jobs:
           ref: version-15
           fetch-depth: 0
           filter: blob:none
+      # Frappe 16's Python: a file that only this one reads is not a broken file
       - uses: actions/setup-python@v5
+        if: vars.CI_RUNNER != 'neoffice-mini'
         with:
-          python-version: "3.14"   # Frappe 16's: a file that only this one reads is not a broken file
+          python-version: "3.14"
+      - name: Python 3.14 on our CI machine
+        if: vars.CI_RUNNER == 'neoffice-mini'
+        run: curl -sfL --retry 3 --max-time 30 https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_python_314.sh | bash
       - name: Merge and push
         id: carry
         run: |

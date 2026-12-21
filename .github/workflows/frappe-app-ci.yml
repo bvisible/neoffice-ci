@@ -76,6 +76,9 @@ on:
           and a dependency the script does not list is refused. A Frappe 16 run is NOT reported to the hub: the hub has no
           key for it yet, and a report would close or open the Frappe 15 [CI] issue and record a last green that the gate
           reads for Frappe 15. Its verdict is the run itself. Always runs (the gate never skips it): upstream moves on its own.
+          "fleet-16": the same, on OUR branches (every fork at version-16, an app without one at version-15): what the fleet
+          will run after its move. With `lane` it is reported to the hub, in an issue of its own that only a green run of the
+          same lane closes; without it, it reports nothing either.
         required: false
         type: string
         default: ""
@@ -988,11 +991,11 @@ jobs:
               retry bench get-app erpnext https://github.com/frappe/erpnext --branch version-15 --overwrite
               continue
             fi
-            # Another Frappe major: the dependencies are upstream's, at the tags that go with the pinned frappe.
+            # Another Frappe major: upstream's dependencies at the tags of the pinned frappe, or our own branches (fleet-16).
             if [ -n "${{ inputs.frappe_major }}" ]; then
               # shellcheck source=/dev/null
               . ~/ci_frappe_target.sh
-              src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep") || exit 1
+              src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep" "$AUTH") || exit 1
               get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite; }
               retry get_dep_upstream
               continue
@@ -1156,7 +1159,14 @@ jobs:
           frappe.destroy()
           PY
           )
-          bench --site test_site execute erpnext.setup.utils.before_tests
+          if [ -n "${{ inputs.frappe_major }}" ]; then
+            # ERPNext 16 has no before_tests: the same company, and the records its own suite is given
+            curl -sfL --retry 3 --retry-delay 5 -o ~/ci_erpnext_16_test_data.py \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_erpnext_16_test_data.py
+            (cd sites && ../env/bin/python ~/ci_erpnext_16_test_data.py test_site)
+          else
+            bench --site test_site execute erpnext.setup.utils.before_tests
+          fi
 
       - name: Build frappe assets (suites that render frappe web templates)
         if: inputs.build_frappe_assets
@@ -1367,8 +1377,8 @@ jobs:
         # Debug walks never report either: their green says nothing about the
         # tests (a --debug-records job exits 0 even when the walk fails) — one
         # actually closed the erpnextswiss [CI] issue as "proof".
-        # A Frappe 16 run (frappe_major) reports nothing: see the input.
-        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && inputs.frappe_major == '' && inputs.report_to_tracker
+        # A Frappe 16 run (frappe_major) reports nothing, except on our own branches and in a lane: see the input.
+        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && (inputs.frappe_major == '' || (inputs.frappe_major == 'fleet-16' && inputs.lane != '')) && inputs.report_to_tracker
         env:
           CI_SECRET: ${{ secrets.CI_REPORT_SECRET }}
         run: |
@@ -1467,9 +1477,14 @@ jobs:
           ref: ${{ inputs.app_ref || github.sha }}
 
       - name: Setup Python
+        if: ${{ !startsWith(inputs.python-version, '3.14') }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ inputs.python-version }}
+
+      - name: Setup Python 3.14 (the tool cache of the machine holds 3.10 to 3.12, and belongs to root)
+        if: ${{ startsWith(inputs.python-version, '3.14') }}
+        run: curl -sfL --retry 3 --max-time 30 https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_python_314.sh | bash
 
       - name: Test modules that break the run for everyone (static, seconds)
         run: |
@@ -1644,11 +1659,11 @@ jobs:
               retry bench get-app erpnext https://github.com/frappe/erpnext --branch version-15 --overwrite
               continue
             fi
-            # Another Frappe major: the dependencies are upstream's, at the tags that go with the pinned frappe.
+            # Another Frappe major: upstream's dependencies at the tags of the pinned frappe, or our own branches (fleet-16).
             if [ -n "${{ inputs.frappe_major }}" ]; then
               # shellcheck source=/dev/null
               . ~/ci_frappe_target.sh
-              src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep") || exit 1
+              src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep" "$AUTH") || exit 1
               get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite; }
               retry get_dep_upstream
               continue
@@ -1782,7 +1797,14 @@ jobs:
           frappe.destroy()
           PY
           )
-          bench --site test_site execute erpnext.setup.utils.before_tests
+          if [ -n "${{ inputs.frappe_major }}" ]; then
+            # ERPNext 16 has no before_tests: the same company, and the records its own suite is given
+            curl -sfL --retry 3 --retry-delay 5 -o ~/ci_erpnext_16_test_data.py \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_erpnext_16_test_data.py
+            (cd sites && ../env/bin/python ~/ci_erpnext_16_test_data.py test_site)
+          else
+            bench --site test_site execute erpnext.setup.utils.before_tests
+          fi
 
       - name: Build frappe assets (suites that render frappe web templates)
         if: inputs.build_frappe_assets
@@ -1960,8 +1982,8 @@ jobs:
           node --test "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/js-test-output.log"
 
       - name: Report to the fleet tracker (via the hub)
-        # A Frappe 16 run (frappe_major) reports nothing: see the input.
-        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && inputs.frappe_major == '' && inputs.report_to_tracker
+        # A Frappe 16 run (frappe_major) reports nothing, except on our own branches and in a lane: see the input.
+        if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && (inputs.frappe_major == '' || (inputs.frappe_major == 'fleet-16' && inputs.lane != '')) && inputs.report_to_tracker
         env:
           CI_SECRET: ${{ secrets.CI_REPORT_SECRET }}
         run: |

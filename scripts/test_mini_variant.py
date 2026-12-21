@@ -30,6 +30,7 @@ ONLY_ON_THE_MACHINE = {
     "Take a place on the CI machine (four heavy suites at most at once)",
     "MariaDB client, Redis and wkhtmltopdf of the machine (installed once, nothing installed here)",
     "Free the place (database, bench and Redis of this job removed)",
+    "Setup Python 3.14 (the tool cache of the machine holds 3.10 to 3.12, and belongs to root)",
 }
 ON_GITHUB = "vars.CI_RUNNER != 'neoffice-mini'"
 ON_THE_MACHINE = "vars.CI_RUNNER == 'neoffice-mini'"
