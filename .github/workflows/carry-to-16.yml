@@ -1,0 +1,110 @@
+# Reusable: what is pushed to version-15 reaches version-16, the branch of the same app for Frappe 16, within a minute.
+#
+# Development goes on on version-15 until the fleet runs Frappe 16. A fix that stays there would be lost on the day of the
+# move, so every push is merged into version-16 by scripts/carry_to_16.py (its docstring says what it settles by rule).
+# Nothing here reaches a client: no instance runs version-16.
+#
+# - The merge has no question left: it is pushed. Four pushes out of five, measured on three weeks of nine repositories.
+# - Two sides changed the same lines: nothing is pushed, the run is red and the tracker holds one issue per repository
+#   ("carry-16"), which names the files and the command to settle them. The next green run closes it.
+# - The nightly run of the caller carries what a push could not start (a commit a robot pushed starts no workflow).
+#
+# Caller (.github/workflows/carry-to-16.yml of the app, on version-15, its default branch):
+#   on:
+#     push: { branches: [version-15] }
+#     schedule: [{ cron: "40 1 * * *" }]
+#     workflow_dispatch:
+#   permissions: { contents: write, actions: write }
+#   concurrency: { group: carry-to-16, cancel-in-progress: true }
+#   jobs:
+#     carry:
+#       uses: bvisible/neoffice-ci/.github/workflows/carry-to-16.yml@main
+#       with: { app: hrms }
+#       secrets: inherit
+name: Carry to version-16
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: "Python package name of the app (e.g. hrms)"
+        required: true
+        type: string
+    secrets:
+      CI_REPORT_SECRET:
+        required: false
+
+jobs:
+  carry:
+    name: version-15 into version-16 (${{ inputs.app }})
+    runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write   # the build of version-16's front end is started here: a push made by a workflow starts none
+    steps:
+      # the commits of both branches (a merge needs their common ancestor), the files on demand
+      - uses: actions/checkout@v4
+        with:
+          ref: version-15
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"   # Frappe 16's: a file that only this one reads is not a broken file
+      - name: Merge and push
+        id: carry
+        run: |
+          curl -sfL --retry 3 --max-time 30 -o "$RUNNER_TEMP/carry_to_16.py" \
+            https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/carry_to_16.py
+          git config user.name "neoffice-fork-bot"
+          git config user.email "fork-bot@neoffice.ch"
+          before=$(git rev-parse origin/version-16)
+          set +e
+          python3 -I "$RUNNER_TEMP/carry_to_16.py" --repo . --push > "$RUNNER_TEMP/carry.log" 2>&1
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/carry.log"
+          { echo '```'; cat "$RUNNER_TEMP/carry.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          git fetch -q origin version-16
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          exit $code
+      - name: Build the front end of version-16 when its sources changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ steps.carry.outputs.before }}
+        run: |
+          git cat-file -e origin/version-16:.github/workflows/build-frontend.yml 2>/dev/null || exit 0
+          changed=$(git diff --name-only "$BEFORE" origin/version-16 | grep -cE '^(frontend|roster|desk|package\.json|yarn\.lock)' || true)
+          if [ "$changed" != 0 ]; then
+            gh workflow run build-frontend.yml -R "$GITHUB_REPOSITORY" --ref version-16
+          fi
+      - name: Report to the fleet tracker (via the hub)
+        if: success() || failure()
+        env:
+          CI_SECRET: ${{ secrets.CI_REPORT_SECRET }}
+        run: |
+          if [ -z "$CI_SECRET" ]; then
+            echo "::warning title=CI report not sent::no CI_REPORT_SECRET on this repository (secrets: inherit in the caller?)"
+            exit 0
+          fi
+          summary=""
+          if [ "${{ job.status }}" != "success" ]; then
+            summary="version-15 no longer merges by itself into version-16. From a clone of ${{ github.repository }}: python3 neoffice-ci/scripts/carry_to_16.py --repo <clone> --open <dir>, settle the files, then --close <dir> --push."
+            if [ -f "$RUNNER_TEMP/carry.log" ]; then summary="$summary"$'\n'"$(head -c 1000 "$RUNNER_TEMP/carry.log")"; fi
+          fi
+          resp=$(curl -sS --max-time 20 -X POST \
+            "https://neoservice.neoffice.me/api/method/neoffice_devops.github.ci.report" \
+            --data-urlencode "secret=$CI_SECRET" \
+            --data-urlencode "repo=${{ github.repository }}" \
+            --data-urlencode "app=${{ inputs.app }}" \
+            --data-urlencode "sha=${{ github.sha }}" \
+            --data-urlencode "run_url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --data-urlencode "conclusion=${{ job.status }}" \
+            --data-urlencode "ref=${{ github.ref_name }}" \
+            --data-urlencode "upstream=false" \
+            --data-urlencode "lane=carry-16" \
+            --data-urlencode "summary=${summary}" 2>&1) || true
+          if ! printf '%s' "$resp" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("message", {}).get("ok") else 1)' 2>/dev/null; then
+            echo "::warning title=CI report refused::the hub did not accept this run's report: no tracker issue was opened or closed"
+          fi

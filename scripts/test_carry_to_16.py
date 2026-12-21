@@ -1,0 +1,190 @@
+"""version-15 is carried into version-16: what is settled by rule, what is left to a person, and what is never pushed.
+
+Each case runs in a throwaway clone and its origin.
+"""
+
+import contextlib
+import io
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import carry_to_16 as tool
+
+PO = 'msgid ""\nmsgstr ""\n"Language: fr\\n"\n\nmsgid "Bill"\nmsgstr "{bill}"\n\nmsgid "Total"\nmsgstr "{total}"\n'
+
+
+def doctype(**more):
+    fields = [{"fieldname": "title", "fieldtype": "Data", "label": "Title"}]
+    fields += [{"fieldname": name, "fieldtype": kind} for name, kind in more.pop("extra", {}).items()]
+    fields[0].update(more.pop("title", {}))
+    order = [field["fieldname"] for field in fields]
+    return json.dumps({"field_order": order, "fields": fields, "modified": "2026-01-01", "name": "X", **more}, indent=1)
+
+
+class CarryCase(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.repo = self.root / "app"
+        subprocess.run(["git", "init", "-q", "--bare", str(self.root / "origin")], check=True)
+        subprocess.run(["git", "init", "-q", "-b", "version-15", str(self.repo)], check=True)
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "user.name", "test")
+        self.git("remote", "add", "origin", str(self.root / "origin"))
+        self.commit("version-15", "base", {"app/a.py": "one = 1\n\n\n\ntwo = 2\n", "app/x.json": doctype(),
+            "app/locale/fr.po": PO.format(bill="Facture", total="Total"), "app/main.pot": "a\n",
+            ".github/workflows/ci.yml": "python: 3.12\n", "app/public/build.js": "built 1\n"})
+        self.git("branch", "version-16")
+        self.commit("version-16", "engine", {"app/engine.py": "major = 16\n", ".github/workflows/ci.yml": "python: 3.14\n",
+            "app/main.pot": "a of 16\n", "app/public/build.js": "built of 16\n"})
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True, text=True).stdout
+
+    def commit(self, branch, subject, files):
+        if self.git("branch", "--list", branch):  # the very first commit makes its branch
+            self.git("checkout", "-q", branch)
+        for name, text in files.items():
+            target = self.repo / name
+            if text is None:
+                target.unlink()
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", subject)
+        self.git("push", "-q", "origin", branch)
+
+    def run_tool(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = tool.main(["--repo", str(self.repo), *map(str, args)])
+        return code, out.getvalue()
+
+    def on_16(self, name):
+        done = subprocess.run(
+            ["git", "-C", str(self.root / "origin"), "show", f"version-16:{name}"], capture_output=True, text=True
+        )
+        return done.stdout if done.returncode == 0 else None
+
+
+class TestWhatIsCarried(CarryCase):
+    def test_a_fix_reaches_version_16_and_the_next_run_has_nothing_to_do(self):
+        self.commit("version-15", "fix: two is three", {"app/a.py": "one = 1\n\n\n\ntwo = 3\n"})
+        self.assertEqual(self.run_tool()[0], 0)
+        self.assertEqual(self.on_16("app/a.py"), "one = 1\n\n\n\ntwo = 2\n", "nothing is pushed without --push")
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.on_16("app/a.py"), "one = 1\n\n\n\ntwo = 3\n")
+        self.assertEqual(self.on_16("app/engine.py"), "major = 16\n")
+        self.assertIn("- fix: two is three", self.git("log", "-1", "--format=%B", "origin/version-16"))
+        self.assertIn("up to date", self.run_tool("--push")[1])
+
+    def test_a_branch_with_nothing_of_its_own_is_moved_forward(self):
+        self.git("push", "-q", "-f", "origin", "version-15:version-16")
+        self.commit("version-15", "fix: two is three", {"app/a.py": "two = 3\n"})
+        code, said = self.run_tool("--push")
+        self.assertEqual((code, "fast forward" in said), (0, True), said)
+        self.assertEqual(self.git("rev-parse", "origin/version-16"), self.git("rev-parse", "origin/version-15"))
+
+    def test_the_workflows_the_template_and_the_built_front_end_of_16_stay(self):
+        self.commit("version-15", "ci: another python", {".github/workflows/ci.yml": "python: 3.13\n",
+            ".github/workflows/new.yml": "x\n", "app/main.pot": "a of 15\n"})
+        self.commit("version-15", "[skip-build] frontend artifacts for 123", {"app/public/build.js": "built 2\n",
+            "app/public/chunk.js": "chunk\n"})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.on_16(".github/workflows/ci.yml"), "python: 3.14\n")
+        self.assertIsNone(self.on_16(".github/workflows/new.yml"))
+        self.assertEqual(self.on_16("app/main.pot"), "a of 16\n")
+        self.assertEqual(self.on_16("app/public/build.js"), "built of 16\n")
+        self.assertIsNone(self.on_16("app/public/chunk.js"))
+
+    def test_a_catalogue_is_merged_entry_by_entry(self):
+        self.commit("version-16", "i18n", {"app/locale/fr.po": PO.format(bill="Facture 16", total="Total 16")})
+        self.commit("version-15", "i18n", {"app/locale/fr.po": PO.format(bill="Note", total="Total")
+            + '\nmsgid "New"\nmsgstr "Neuf"\n'})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        found = {key[1]: dict(value)["msgstr"] for key, value, _block in tool.po_blocks(self.on_16("app/locale/fr.po"))}
+        self.assertEqual((found["Bill"], found["Total"], found["New"]), ("Note", "Total 16", "Neuf"))
+
+    def test_a_definition_is_merged_field_by_field(self):
+        self.commit("version-16", "x", {"app/x.json": doctype(extra={"of_16": "Check"}, title={"reqd": 1})})
+        self.commit("version-15", "x", {"app/x.json": doctype(extra={"of_15": "Int"}, title={"hidden": 1})})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        merged = json.loads(self.on_16("app/x.json"))
+        self.assertEqual(sorted(merged["field_order"]), ["of_15", "of_16", "title"])
+        self.assertEqual([field["fieldname"] for field in merged["fields"]], merged["field_order"])
+        title = next(field for field in merged["fields"] if field["fieldname"] == "title")
+        self.assertEqual((title["reqd"], title["hidden"]), (1, 1))
+        self.assertGreater(merged["modified"], "2026-01-01", "a site reads a definition again only when its date moves")
+
+
+class TestWhatIsLeftToAPerson(CarryCase):
+    def collide(self):
+        self.commit("version-16", "one", {"app/a.py": "one = 16\n\n\n\ntwo = 2\n"})
+        self.commit("version-15", "fix: one", {"app/a.py": "one = 15\n\n\n\ntwo = 2\n", "app/b.py": "b = 1\n"})
+
+    def test_a_collision_names_the_file_and_pushes_nothing(self):
+        self.collide()
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 1)
+        self.assertIn("app/a.py", said)
+        self.assertNotIn("app/b.py", said)
+        self.assertIsNone(self.on_16("app/b.py"))
+
+    def test_one_key_changed_on_both_sides_is_not_guessed(self):
+        self.commit("version-16", "x", {"app/x.json": doctype(title={"label": "Name"})})
+        self.commit("version-15", "x", {"app/x.json": doctype(title={"label": "Heading"})})
+        code, said = self.run_tool("--push")
+        self.assertEqual((code, "app/x.json" in said), (1, True), said)
+
+    def test_the_files_are_opened_settled_and_closed(self):
+        self.collide()
+        work = self.root / "work"
+        self.assertEqual(self.run_tool("--open", work)[0], 1)
+        opened = work / "files" / "app" / "a.py"
+        self.assertIn("<<<<<<< version-16", opened.read_text())
+        code, said = self.run_tool("--close", work, "--push")
+        self.assertEqual((code, "conflict marker" in said), (1, True), "a file left as it was is refused")
+        opened.write_text("one = 31\n\n\n\ntwo = 2\n")
+        code, said = self.run_tool("--close", work, "--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual((self.on_16("app/a.py"), self.on_16("app/b.py")), ("one = 31\n\n\n\ntwo = 2\n", "b = 1\n"))
+        self.assertIn("up to date", self.run_tool()[1])
+
+    def test_a_file_version_16_dropped_and_version_15_fixed_is_left_and_can_be_dropped(self):
+        self.commit("version-16", "gone", {"app/a.py": None})
+        self.commit("version-15", "fix", {"app/a.py": "one = 15\n"})
+        work = self.root / "work"
+        self.assertEqual(self.run_tool("--open", work)[0], 1)
+        (work / "files" / "app" / "a.py").unlink()
+        code, said = self.run_tool("--close", work, "--push")
+        self.assertEqual(code, 0, said)
+        self.assertIsNone(self.on_16("app/a.py"))
+
+    def test_a_merge_that_does_not_read_is_not_pushed(self):
+        self.commit("version-15", "broken", {"app/c.py": "def broken(:\n"})
+        code, said = self.run_tool("--push")
+        self.assertEqual((code, "app/c.py: SyntaxError" in said), (1, True), said)
+        self.assertIsNone(self.on_16("app/c.py"))
+
+    def test_a_branch_someone_moved_meanwhile_is_never_overwritten(self):
+        self.collide()
+        work = self.root / "work"
+        self.run_tool("--open", work)
+        (work / "files" / "app" / "a.py").write_text("one = 31\n")
+        self.commit("version-16", "meanwhile", {"app/engine.py": "major = 17\n"})
+        code, said = self.run_tool("--close", work, "--push")
+        self.assertEqual(code, 2, said)
+        self.assertEqual(self.on_16("app/engine.py"), "major = 17\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
