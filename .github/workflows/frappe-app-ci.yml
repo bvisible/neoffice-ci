@@ -1046,7 +1046,12 @@ jobs:
           # Frappe 16 does not skip the throttle in a test (Frappe 15 does) and refuses the 61st user of the hour: a
           # suite that creates a user per test is lifted far above what it creates (-p/--parse: an int, not a string).
           throttle=1000
-          if [ -n "${{ inputs.frappe_major }}" ]; then throttle=100000; fi
+          if [ -n "${{ inputs.frappe_major }}" ]; then
+            throttle=100000
+            # Frappe 16 refuses a job past 550 waiting ones, tests included (Frappe 15 has no limit unless asked). No worker
+            # empties the queue here: a long suite failed on every document saved after that (« Too many queued background jobs »).
+            bench --site test_site set-config max_queued_jobs 1000000 --parse
+          fi
           bench --site test_site set-config throttle_user_limit "$throttle" --parse   # --parse: an int, not the string "1000"
           # An app that sleeps until its key says otherwise is switched on BEFORE it is installed, so that its install
           # hooks and its before_tests run. No key asked: nothing is written.
@@ -1707,7 +1712,12 @@ jobs:
           # Frappe 16 does not skip the throttle in a test (Frappe 15 does) and refuses the 61st user of the hour: a
           # suite that creates a user per test is lifted far above what it creates (-p/--parse: an int, not a string).
           throttle=1000
-          if [ -n "${{ inputs.frappe_major }}" ]; then throttle=100000; fi
+          if [ -n "${{ inputs.frappe_major }}" ]; then
+            throttle=100000
+            # Frappe 16 refuses a job past 550 waiting ones, tests included (Frappe 15 has no limit unless asked). No worker
+            # empties the queue here: a long suite failed on every document saved after that (« Too many queued background jobs »).
+            bench --site test_site set-config max_queued_jobs 1000000 --parse
+          fi
           bench --site test_site set-config throttle_user_limit "$throttle" --parse   # --parse: an int, not the string "1000"
           # An app that sleeps until its key says otherwise is switched on BEFORE it is installed, so that its install
           # hooks and its before_tests run. No key asked: nothing is written.

@@ -189,6 +189,14 @@ class TestTheStepsPlayed(unittest.TestCase):
     def test_the_throttle_is_what_it_was_without_the_input(self):
         self.assertEqual(self.throttle(), ["bench --site test_site set-config throttle_user_limit 1000 --parse"])
 
+    def test_the_queue_is_lifted_on_frappe_16_only(self):
+        """No worker empties the queue of a test job, and Frappe 16 refuses the 551st job: the end of a long suite went red."""
+        lifted = "bench --site test_site set-config max_queued_jobs 1000000 --parse"
+        for overrides, wanted in ((None, []), (SIXTEEN, [lifted])):
+            with self.subTest(overrides=overrides):
+                calls = self.play("New site + install", overrides)
+                self.assertEqual([c for c in calls if "max_queued_jobs" in c], wanted)
+
     def test_the_throttle_is_lifted_on_frappe_16(self):
         self.assertEqual(self.throttle(SIXTEEN), ["bench --site test_site set-config throttle_user_limit 100000 --parse"])
 

@@ -6,8 +6,9 @@ bench:  ../env/bin/python ci_erpnext_16_test_data.py test_site
 On Frappe 15 the workflow calls erpnext.setup.utils.before_tests: the setup wizard (a company, warehouse types, a fiscal
 year), every role to Administrator, the defaults of the tests. The records of the tests themselves (_Test Company, _Test
 Item…) come from the test_records.json files, which the test runner reads. ERPNext 16 removed both: its own suite makes
-everything in BootStrapTestData, from a class that only its own tests inherit. The suite of another app then finds a site
-with no company and no record. This does the two in the order of Frappe 15.
+everything in BootStrapTestData, when its module erpnext.tests.utils is imported, which only its own tests do. The suite of
+another app then finds a site with no company and no record. This does them in the order of Frappe 15: the company, the
+before_tests of the app under test (its own fields, which `install-app` alone does not lay), then the records.
 """
 
 import os
@@ -49,9 +50,18 @@ def make(site):
             setup_complete(wizard(frappe.utils.now_datetime().year))
         frappe.db.commit()
 
-        from erpnext.tests.utils import BootStrapTestData
+        # The runner calls them too, but after this: a record that an app's hook reads through a field of the app was then
+        # refused (« Unknown column »), and the first refusal ended the run before its first test.
+        for hook in frappe.get_hooks("before_tests", app_name=frappe.get_installed_apps()[-1]):
+            frappe.get_attr(hook)()
+        frappe.db.commit()
 
-        BootStrapTestData()
+        # The import makes the records. A record one of our apps refuses is named in the log and left out (our erpnext,
+        # RecordByRecord). Not a second BootStrapTestData() here: upstream's own class stops at the first refusal.
+        import erpnext.tests.utils  # noqa: F401
+
+        if not frappe.db.exists("Company", "_Test Company"):
+            sys.exit("erpnext.tests.utils was imported and made no _Test Company: the suite would run without its records")
         frappe.db.commit()
 
         roles = set(frappe.get_all("Role", pluck="name")) - set(frappe.permissions.AUTOMATIC_ROLES)
