@@ -901,6 +901,9 @@ jobs:
           # (neoffice-maintenance#2041). The container lives on the runner's own network, nothing to protect.
           mariadb --skip-ssl --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL character_set_server = 'utf8mb4'"
           mariadb --skip-ssl --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL collation_server = 'utf8mb4_unicode_ci'"
+          # A deadlock between two connections of a suite is told by the database alone: which rows each one held
+          # and through which index. Written in its journal, which the last step of the job prints.
+          mariadb --skip-ssl --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL innodb_print_all_deadlocks = 1"
 
       # Upstream v15 lacks two things our fork adds to frappe's test package:
       # the v16 test base-class names (UnitTestCase / IntegrationTestCase) and the
