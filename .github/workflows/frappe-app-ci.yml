@@ -1354,6 +1354,11 @@ jobs:
               rc=1
             elif [ "$prc" != 0 ]; then
               rc=1
+              # The end of the log above shows the last 80 lines: 218 reds on Frappe 16 (nora, 2026-12-22) left 70 names and
+              # no trace. The whole report of a red pass, folded, up to what a log still opens with.
+              echo "::group::pytest $p: every red test and its trace"
+              sed -nE '/^=+ (ERRORS|FAILURES) =+$/,$p' "$RUNNER_TEMP/pytest-output.log" | head -12000 | cut -c1-400 || true
+              echo "::endgroup::"
             fi
           done
           exit $rc
@@ -1974,6 +1979,11 @@ jobs:
               rc=1
             elif [ "$prc" != 0 ]; then
               rc=1
+              # The end of the log above shows the last 80 lines: 218 reds on Frappe 16 (nora, 2026-12-22) left 70 names and
+              # no trace. The whole report of a red pass, folded, up to what a log still opens with.
+              echo "::group::pytest $p: every red test and its trace"
+              sed -nE '/^=+ (ERRORS|FAILURES) =+$/,$p' "$RUNNER_TEMP/pytest-output.log" | head -12000 | cut -c1-400 || true
+              echo "::endgroup::"
             fi
           done
           exit $rc
