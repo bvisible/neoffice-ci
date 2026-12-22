@@ -35,6 +35,19 @@ def wizard(year):
     }
 
 
+# The settings of the system ERPNext's test data changes and an app reads in every amount it computes
+DECIMALS = ("float_precision", "currency_precision")
+
+
+def put_back(decimals):
+    """The decimals the wizard gave the site, in the settings and in the defaults Frappe reads them from."""
+    import frappe
+
+    for field, value in decimals.items():
+        frappe.db.set_single_value("System Settings", field, value)
+        frappe.db.set_default(field, value)
+
+
 def make(site):
     import frappe
 
@@ -56,6 +69,10 @@ def make(site):
             frappe.get_attr(hook)()
         frappe.db.commit()
 
+        # ERPNext's records come with settings of its own suite: two decimals for every quantity, where the wizard gives three to
+        # a client. A quantity of an app was then rounded to the hundredth (neohotel: 26.67 left on a line instead of 26.70).
+        decimals = {field: frappe.db.get_single_value("System Settings", field) for field in DECIMALS}
+
         # The import makes the records. A record one of our apps refuses is named in the log and left out (our erpnext,
         # RecordByRecord). Not a second BootStrapTestData() here: upstream's own class stops at the first refusal.
         import erpnext.tests.utils  # noqa: F401
@@ -74,6 +91,7 @@ def make(site):
         frappe.db.set_single_value("Selling Settings", defaults)
         for key, value in defaults.items():
             frappe.db.set_default(key, value)
+        put_back(decimals)
         frappe.db.set_single_value("Stock Settings", "auto_insert_price_list_rate_if_missing", 0)
         frappe.db.commit()
         frappe.clear_cache()
