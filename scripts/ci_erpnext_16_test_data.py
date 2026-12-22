@@ -68,6 +68,9 @@ def make(site):
         for hook in frappe.get_hooks("before_tests", app_name=frappe.get_installed_apps()[-1]):
             frappe.get_attr(hook)()
         frappe.db.commit()
+        # The CRM's asks ERPNext for companies without their accounts, for the records of its own tests. ERPNext's records hang
+        # their accounts under those of _Test Company: without them the run stopped here. The runner calls the hook again.
+        frappe.local.flags.pop("ignore_chart_of_accounts", None)
 
         # ERPNext's records come with settings of its own suite: two decimals for every quantity, where the wizard gives three to
         # a client. A quantity of an app was then rounded to the hundredth (neohotel: 26.67 left on a line instead of 26.70).

@@ -1,8 +1,9 @@
-"""scripts/ci_erpnext_16_test_data.py: the site keeps the decimals its wizard gave it (22.12.2026).
+"""scripts/ci_erpnext_16_test_data.py: the site keeps the decimals its wizard gave it, and its companies their accounts (22.12.2026).
 
 ERPNext 16 makes its test records when `erpnext.tests.utils` is imported, and sets the system to two decimals for its own suite. An
 app computes its quantities with that setting: a hotel's credit note gave back 0.53 of a line instead of 0.529, and two tests that
-are green on Frappe 15 were red on 16 for a setting no client has. frappe and erpnext are replaced by doubles that only hold the
+are green on Frappe 15 were red on 16 for a setting no client has. An app can also ask ERPNext for companies without accounts, for
+its own records: those of ERPNext need them. frappe and erpnext are replaced by doubles that only hold the
 settings and the defaults.
 """
 
@@ -16,25 +17,36 @@ from unittest import mock
 import ci_erpnext_16_test_data as data
 
 
+class Flags(dict):
+    """frappe.flags and frappe.local.flags, one object: a dict whose keys read and write as attributes."""
+
+    __getattr__ = dict.get
+    __setattr__ = dict.__setitem__
+
+
 class TheSite:
     """What the script reads and writes of frappe: the settings of the system, and the defaults."""
 
     def __init__(self):
         self.settings = {"float_precision": "3", "currency_precision": ""}
         self.defaults = {"float_precision": "3"}
+        self.hooks = []
         site = self
+        flags = Flags()
         self.frappe = types.SimpleNamespace(
             init=lambda **k: None,
             connect=lambda: None,
             destroy=lambda: None,
             clear_cache=lambda: None,
             set_user=lambda user: None,
-            get_hooks=lambda *a, **k: [],
+            get_hooks=lambda *a, **k: site.hooks,
+            get_attr=lambda hook: hook,
             get_installed_apps=lambda: ["frappe", "erpnext", "an_app"],
             get_all=lambda doctype, **k: ["_Test Company"],
             get_doc=lambda *a: types.SimpleNamespace(add_roles=lambda *roles: None),
             permissions=types.SimpleNamespace(AUTOMATIC_ROLES=()),
-            flags=types.SimpleNamespace(),
+            flags=flags,
+            local=types.SimpleNamespace(flags=flags),
             db=types.SimpleNamespace(
                 a_row_exists=lambda doctype: True,
                 exists=lambda *a: True,
@@ -63,19 +75,31 @@ class TheRecordsOfErpnext(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 
     def exec_module(self, module):
         if module.__name__ == "erpnext.tests.utils":
+            self.site.companies_with_accounts = not self.site.frappe.local.flags.ignore_chart_of_accounts
             for field in ("float_precision", "currency_precision"):
                 self.site.settings[field] = self.site.defaults[field] = "2"
 
 
-class TestTheDecimalsOfTheSite(unittest.TestCase):
-    def test_the_site_keeps_the_decimals_of_its_wizard(self):
-        site = TheSite()
+class TestTheSiteOfASuite(unittest.TestCase):
+    def make(self, site):
         finder = TheRecordsOfErpnext(site)
         sys.meta_path.insert(0, finder)
         self.addCleanup(sys.meta_path.remove, finder)
         with mock.patch.dict(sys.modules, {"frappe": site.frappe}):
             data.make("a_site")
             self.assertIn("erpnext.tests.utils", sys.modules, "the records were not made: the test proves nothing")
+
+    def test_the_companies_have_their_accounts_whatever_the_app_asked_for_its_own_records(self):
+        """The CRM's before_tests asks for companies without accounts: its suite stopped before its first test (22.12.2026,
+        « Could not find Parent Account: Bank Accounts - _TC »)."""
+        site = TheSite()
+        site.hooks = [lambda: site.frappe.flags.__setitem__("ignore_chart_of_accounts", True)]
+        self.make(site)
+        self.assertTrue(site.companies_with_accounts)
+
+    def test_the_site_keeps_the_decimals_of_its_wizard(self):
+        site = TheSite()
+        self.make(site)
 
         self.assertEqual(site.settings, {"float_precision": "3", "currency_precision": ""})
         self.assertEqual(site.defaults["float_precision"], "3")
