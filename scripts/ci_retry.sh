@@ -11,6 +11,25 @@
 # CI_RETRY_ATTEMPTS (default 3) and CI_RETRY_DELAY (seconds before the second attempt, default 20, doubled after each
 # failure) exist so that the tests do not wait. Only the first word of the command is printed: the arguments of a
 # `bench get-app` carry an access token.
+#
+# Sourcing it also makes the downloads of the step patient. The tools give up on a connection that is slow to open long
+# before the network is down: Node after 250 ms per address (« AggregateError [ETIMEDOUT] » from `yarn install`), uv after
+# 10 s (« client error (Connect): operation timed out »). On 23.12.2026 the CI machine of the Mac mini opened its
+# connections in 1 to 5 s for hours, and suites went red one after the other before their first test. What a caller has
+# set itself is kept.
+export UV_HTTP_CONNECT_TIMEOUT="${UV_HTTP_CONNECT_TIMEOUT:-60}"
+export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-180}"
+export UV_HTTP_RETRIES="${UV_HTTP_RETRIES:-8}"
+export PIP_DEFAULT_TIMEOUT="${PIP_DEFAULT_TIMEOUT:-120}"
+export PIP_RETRIES="${PIP_RETRIES:-8}"
+export YARN_NETWORK_TIMEOUT="${YARN_NETWORK_TIMEOUT:-600000}"
+# A Node that does not know the option refuses to start at all: it is asked first.
+_ci_patient_node="${NODE_OPTIONS:+$NODE_OPTIONS }--network-family-autoselection-attempt-timeout=10000"
+if NODE_OPTIONS="$_ci_patient_node" node -e 0 >/dev/null 2>&1; then
+  export NODE_OPTIONS="$_ci_patient_node"
+fi
+unset _ci_patient_node
+
 retry() {
   local attempts="${CI_RETRY_ATTEMPTS:-3}" delay="${CI_RETRY_DELAY:-20}" attempt=1 status
   until "$@"; do

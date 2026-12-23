@@ -1,6 +1,7 @@
 """scripts/ci_retry.sh: a command that fails for a moment is retried, a command that always fails still fails."""
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -64,6 +65,48 @@ class TestRetry(unittest.TestCase):
         # `set -e` is off inside a function called from `until`: the command that decides must come last
         out = run("step() { false; true; }\nretry step")
         self.assertEqual(out.returncode, 0)
+
+
+class TestTheDownloadsAreSlowToGiveUp(unittest.TestCase):
+    """A connection that takes seconds to open is a slow network, not a broken app (23.12.2026)."""
+
+    def setUp(self):
+        self.bin = tempfile.mkdtemp(prefix="retry-node-")
+        self.addCleanup(shutil.rmtree, self.bin)
+
+    def node(self, body):
+        path = os.path.join(self.bin, "node")
+        with open(path, "w") as handle:
+            handle.write(f"#!/bin/sh\n{body}\n")
+        os.chmod(path, 0o755)
+
+    def said(self, **env):
+        kept = {k: v for k, v in os.environ.items() if not k.startswith(("UV_", "PIP_", "YARN_", "NODE_"))}
+        kept["PATH"] = f"{self.bin}:/usr/bin:/bin"
+        out = subprocess.run(["bash", "-e", "-c", f". '{HELPER}'\nenv"], capture_output=True, text=True, env={**kept, **env}, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
+
+    def test_the_tools_of_the_step_wait_for_a_slow_connection(self):
+        self.node("exit 0")
+        env = self.said()
+        self.assertEqual(env["UV_HTTP_CONNECT_TIMEOUT"], "60")
+        self.assertEqual(env["YARN_NETWORK_TIMEOUT"], "600000")
+        self.assertEqual(env["NODE_OPTIONS"], "--network-family-autoselection-attempt-timeout=10000")
+
+    def test_what_the_caller_set_is_kept(self):
+        self.node("exit 0")
+        env = self.said(UV_HTTP_TIMEOUT="7", NODE_OPTIONS="--max-old-space-size=4096")
+        self.assertEqual(env["UV_HTTP_TIMEOUT"], "7")
+        self.assertTrue(env["NODE_OPTIONS"].startswith("--max-old-space-size=4096 --network-family"))
+
+    def test_a_node_that_refuses_the_option_is_left_alone(self):
+        self.node('case "$NODE_OPTIONS" in *autoselection*) exit 9;; esac')
+        self.assertNotIn("NODE_OPTIONS", self.said())
+
+    def test_a_step_without_node_goes_on(self):
+        self.node("exit 127")
+        self.assertNotIn("NODE_OPTIONS", self.said())
 
 
 if __name__ == "__main__":
