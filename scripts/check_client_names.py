@@ -73,6 +73,11 @@ SKIP = re.compile(
 
 TEXT = re.compile(r"\.(py|js|ts|jsx|tsx|vue|html|json|md|po|csv|txt|yml|yaml|scss|css|sh)$")
 
+# Libraries of common words, written by nobody about a client: the till's recipes are named after dishes and places, and
+# some of those are also the first word of a company. Only the company names are not looked for there; an instance id or a
+# client's host still is. Seen from 21.12.2026 on, when a run over the whole tree went red on the name of a dish.
+COMMON_WORDS = re.compile(r"(^|/)restaurant/recipe_data/[^/]+\.json$")
+
 
 def named_patterns() -> list[re.Pattern[str]]:
     raw = os.environ.get("CLIENT_NAME_PATTERNS", "")
@@ -115,10 +120,11 @@ def main() -> int:
     for path in files_to_check(sys.argv[1:]):
         if SKIP.search(path) or not TEXT.search(path):
             continue
+        looked_for = STRUCTURAL if COMMON_WORDS.search(path) else checks
         try:
             with open(path, encoding="utf8", errors="replace") as fh:
                 for lineno, line in enumerate(fh, 1):
-                    for label, pattern in checks:
+                    for label, pattern in looked_for:
                         if pattern.search(line):
                             hits.append((path, lineno, label))
                             break

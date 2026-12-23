@@ -59,6 +59,17 @@ class TestItLeavesAlone(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("CLIENT_NAME_PATTERNS is not set", out)
 
+    def test_a_dish_that_bears_a_company_name(self):
+        """The till's library of recipes: the dish is no client, but an instance id there would still be one."""
+        recipe = "app/restaurant/recipe_data/dish.json"
+        code, _ = run(['{"name": "Acme stew"}'], patterns=r"\bacme\b", name=recipe)
+        self.assertEqual(code, 0)
+        code, out = run(['{"note": "seen on SRV-0127"}'], patterns=r"\bacme\b", name=recipe)
+        self.assertEqual(code, 1)
+        self.assertIn("an instance id", out)
+        code, _ = run(['{"name": "Acme stew"}'], patterns=r"\bacme\b", name="app/restaurant/settings.json")
+        self.assertEqual(code, 1)
+
     def test_a_build_artefact(self):
         code, _ = run(["var x = 'SRV-0127'"], name="public/frontend/assets/app-a1b2.js")
         self.assertEqual(code, 0)
