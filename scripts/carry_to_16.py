@@ -13,7 +13,8 @@ The merge is made from the two remote branches in the object store: the checkout
 Five kinds of files are settled here, because the answer is always the same; every other collision is named and left to a person:
 
 - `.github/`: version-16 keeps its own. Its workflows run on another bench (and the token of a workflow may not write them).
-- a front end that the CI builds and commits: version-16 keeps its own, built from its own sources (`build-frontend.yml`).
+- a front end that the CI builds and commits: version-16 keeps its own, built from its own sources (`build-frontend.yml`). The
+  one a release of the cockpit commits with its pin is such a build too; the pin itself is carried.
 - `*.pot`: version-16 keeps its own, it is generated from its own sources.
 - `*.po`: each entry on its own; a translation version-15 changed wins, everything version-16 has besides stays.
 - `*.json`: each key on its own, lists of fields by their name. A key that both sides changed is left to a person.
@@ -34,6 +35,10 @@ from pathlib import Path
 OLD, NEW = "version-15", "version-16"
 SUBJECT = "chore: merge version-15 into version-16"
 BUILT_SUBJECT = "[skip-build]"  # the subject of the commits build-frontend.yml makes
+# the subject of the commit cockpit-release.sh makes in an app that compiles the cockpit in: its pin, which is a source, and the
+# front end built with it, which is not. Told apart by the names the build robot writes, whose hash follows the content.
+RELEASE_SUBJECT = re.compile(r"^build\([\w-]+\): bump cockpit pin\b")
+HASH = re.compile(r"-[\w-]{8}(?=\.\w+(?:\.\w+)?$)")
 # what makes GitHub start no workflow when it stands anywhere in the message of the commit pushed: said of one carried commit (a
 # translation), it would leave the whole merge, code included, without the tests of version-16
 SKIPS_THE_CI = re.compile(r"\s*\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]", re.I)
@@ -199,16 +204,26 @@ class Carry:
         return [line for line in lines if line and not line.startswith(BUILT_SUBJECT)]
 
     def built_files(self):
-        """The files only the build robot wrote since the last carry, on either side: a build names its files after their content, so git may
+        """The files only a build wrote since the last carry, on either side: a build names its files after their content, so git may
         see one file that both sides renamed, and a collision then bears a name that only version-16 has."""
-        return self._by_the_robot(self.new, self.old) | self._by_the_robot(self.old, self.new)
+        robot = r"--grep=^\[skip-build\]"
+        written = self.git("log", "--no-merges", "--no-renames", "--name-only", "--format=", robot, self.new, self.old)
+        built = {HASH.sub("-*", name) for name in written.split("\n") if name}
+        return self._by_a_build(self.new, self.old, built) | self._by_a_build(self.old, self.new, built)
 
-    def _by_the_robot(self, without, branch):
+    def _by_a_build(self, without, branch, built):
         by_robot, by_hand = set(), set()
         log = self.git("log", "--no-merges", "--no-renames", "--name-only", "--format=%x00%s", f"{without}..{branch}")
         for commit in log.split("\0")[1:]:
             subject, *names = [line for line in commit.split("\n") if line]
-            (by_robot if subject.startswith(BUILT_SUBJECT) else by_hand).update(names)
+            if subject.startswith(BUILT_SUBJECT):
+                by_robot.update(names)
+            elif RELEASE_SUBJECT.match(subject):
+                outputs = {name for name in names if HASH.sub("-*", name) in built}
+                by_robot.update(outputs)
+                by_hand.update(set(names) - outputs)
+            else:
+                by_hand.update(names)
         return by_robot - by_hand
 
     def merge(self):

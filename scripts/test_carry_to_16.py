@@ -133,6 +133,27 @@ class TestWhatIsCarried(CarryCase):
         self.assertIsNone(self.on_16("app/public/assets/page-BBB.js"))
         self.assertIsNone(self.on_16("app/public/assets/page-AAA.js"))
 
+    def test_a_release_of_the_cockpit_carries_its_pin_and_leaves_its_build(self):
+        # cockpit-release.sh commits the pin and the front end it built together, under a subject of its own
+        chunk = "".join(f"line {n}\n" for n in range(40))
+        self.commit("version-15", "feat: a page", {"frontend/package.json": '{"cockpit": "1"}\n'})
+        self.commit("version-15", "[skip-build] frontend artifacts for 1", {
+            "app/public/assets/page-AAAA_-11.js": chunk, "app/www/app.html": "page-AAAA_-11.js\n"})
+        self.git("branch", "-f", "version-16", "version-15")
+        self.git("push", "-q", "-f", "origin", "version-16")
+        self.commit("version-16", "[skip-build] frontend artifacts for 2", {"app/public/assets/page-AAAA_-11.js": None,
+            "app/public/assets/page-CCCCCCCC.js": chunk + "of 16\n", "app/www/app.html": "page-CCCCCCCC.js\n"})
+        self.commit("version-15", "build(app): bump cockpit pin -> 458f30826 + rebuild", {
+            "app/public/assets/page-AAAA_-11.js": None, "app/public/assets/page-BBBBBBBB.js": chunk + "of 15\n",
+            "app/www/app.html": "page-BBBBBBBB.js\n", "frontend/package.json": '{"cockpit": "2"}\n'})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.on_16("frontend/package.json"), '{"cockpit": "2"}\n', "the pin is a source: it is carried")
+        self.assertEqual(self.on_16("app/www/app.html"), "page-CCCCCCCC.js\n")
+        self.assertEqual(self.on_16("app/public/assets/page-CCCCCCCC.js"), chunk + "of 16\n")
+        self.assertIsNone(self.on_16("app/public/assets/page-BBBBBBBB.js"))
+        self.assertIsNone(self.on_16("app/public/assets/page-AAAA_-11.js"))
+
     def test_a_catalogue_is_merged_entry_by_entry(self):
         self.commit("version-16", "i18n", {"app/locale/fr.po": PO.format(bill="Facture 16", total="Total 16")})
         self.commit("version-15", "i18n", {"app/locale/fr.po": PO.format(bill="Note", total="Total")
