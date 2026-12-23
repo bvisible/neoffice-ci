@@ -1394,6 +1394,7 @@ jobs:
         if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && (inputs.frappe_major == '' || (inputs.frappe_major == 'fleet-16' && inputs.lane != '')) && inputs.report_to_tracker
         env:
           CI_SECRET: ${{ secrets.CI_REPORT_SECRET }}
+          TESTED_REF: ${{ inputs.app_ref || github.ref_name }}
         run: |
           # The hub's answer is read, not discarded: a caller without
           # CI_REPORT_SECRET got 403 {"ok": false} inside a green step, and its
@@ -1440,6 +1441,20 @@ jobs:
               if [ -n "$SUMMARY" ]; then SUMMARY="$before"$'\n'"$SUMMARY"; else SUMMARY="$before"; fi
             fi
           fi
+          # What a run on our Frappe 16 branches really tested. GitHub files it under the head it started from (version-15's),
+          # while it checked out `app_ref`; and version-16, pushed by the carry's own token, never gets a run of its own. The hub
+          # keeps the last commit of version-16 that passed: it is what a shared server on Frappe 16 receives.
+          tested=()
+          if [ "${{ inputs.frappe_major }}" = "fleet-16" ]; then
+            bench=""
+            for dep in frappe erpnext; do
+              commit=$(git -C "$HOME/frappe-bench/apps/$dep" rev-parse HEAD 2>/dev/null) || continue
+              bench="$bench $dep=$commit"
+            done
+            tested+=(--data-urlencode "tested_ref=$TESTED_REF")
+            tested+=(--data-urlencode "tested_sha=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD 2>/dev/null || true)")
+            tested+=(--data-urlencode "bench=${bench# }")
+          fi
           resp=$(curl -sS --max-time 20 -X POST \
             "https://neoservice.neoffice.me/api/method/neoffice_devops.github.ci.report" \
             --data-urlencode "secret=$CI_SECRET" \
@@ -1451,6 +1466,7 @@ jobs:
             --data-urlencode "ref=${{ github.ref_name }}" \
             --data-urlencode "upstream=${{ inputs.upstream_preview }}" \
             --data-urlencode "lane=${{ inputs.lane }}" \
+            "${tested[@]}" \
             --data-urlencode "summary=${SUMMARY}" 2>&1) || true
           echo "$resp"
           if ! printf '%s' "$resp" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("message", {}).get("ok") else 1)' 2>/dev/null; then
@@ -2010,6 +2026,7 @@ jobs:
         if: (success() || failure()) && !startsWith(inputs.test_args, '--debug-records') && (inputs.frappe_major == '' || (inputs.frappe_major == 'fleet-16' && inputs.lane != '')) && inputs.report_to_tracker
         env:
           CI_SECRET: ${{ secrets.CI_REPORT_SECRET }}
+          TESTED_REF: ${{ inputs.app_ref || github.ref_name }}
         run: |
           if [ -z "$CI_SECRET" ]; then
             echo "::warning title=CI report not sent::no CI_REPORT_SECRET on this repository (secrets: inherit in the caller?): this run opens and closes no tracker issue"
@@ -2051,6 +2068,20 @@ jobs:
               if [ -n "$SUMMARY" ]; then SUMMARY="$before"$'\n'"$SUMMARY"; else SUMMARY="$before"; fi
             fi
           fi
+          # What a run on our Frappe 16 branches really tested. GitHub files it under the head it started from (version-15's),
+          # while it checked out `app_ref`; and version-16, pushed by the carry's own token, never gets a run of its own. The hub
+          # keeps the last commit of version-16 that passed: it is what a shared server on Frappe 16 receives.
+          tested=()
+          if [ "${{ inputs.frappe_major }}" = "fleet-16" ]; then
+            bench=""
+            for dep in frappe erpnext; do
+              commit=$(git -C "$HOME/frappe-bench/apps/$dep" rev-parse HEAD 2>/dev/null) || continue
+              bench="$bench $dep=$commit"
+            done
+            tested+=(--data-urlencode "tested_ref=$TESTED_REF")
+            tested+=(--data-urlencode "tested_sha=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD 2>/dev/null || true)")
+            tested+=(--data-urlencode "bench=${bench# }")
+          fi
           resp=$(curl -sS --max-time 20 -X POST \
             "https://neoservice.neoffice.me/api/method/neoffice_devops.github.ci.report" \
             --data-urlencode "secret=$CI_SECRET" \
@@ -2062,6 +2093,7 @@ jobs:
             --data-urlencode "ref=${{ github.ref_name }}" \
             --data-urlencode "upstream=${{ inputs.upstream_preview }}" \
             --data-urlencode "lane=${{ inputs.lane }}" \
+            "${tested[@]}" \
             --data-urlencode "summary=${SUMMARY}" 2>&1) || true
           echo "$resp"
           if ! printf '%s' "$resp" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("message", {}).get("ok") else 1)' 2>/dev/null; then
