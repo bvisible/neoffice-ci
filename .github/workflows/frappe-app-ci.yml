@@ -1473,8 +1473,9 @@ jobs:
     if: ${{ !cancelled() && needs.gate.outputs.run != 'false' && vars.CI_RUNNER == 'neoffice-mini' }}
     runs-on: [self-hosted, linux, arm64, neoffice-mini]
     # Waiting for a place counts in a job's time: the ceiling is the wait (five hours at most: a wait that gives up
-    # would report a red run that says nothing of the code) plus the suite, whose long steps keep their own ceiling.
-    timeout-minutes: 360
+    # would report a red run that says nothing of the code) plus the suite, whose long steps keep their own ceiling
+    # (the longest one asks for five hours). At 360 the wait alone could take the suite's time.
+    timeout-minutes: 620
     name: build + tests (${{ inputs.app }}, neoffice-mini)${{ inputs.lane && format(' [lane:{0}]', inputs.lane) || '' }}
 
     steps:
