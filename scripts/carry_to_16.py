@@ -34,6 +34,9 @@ from pathlib import Path
 OLD, NEW = "version-15", "version-16"
 SUBJECT = "chore: merge version-15 into version-16"
 BUILT_SUBJECT = "[skip-build]"  # the subject of the commits build-frontend.yml makes
+# what makes GitHub start no workflow when it stands anywhere in the message of the commit pushed: said of one carried commit (a
+# translation), it would leave the whole merge, code included, without the tests of version-16
+SKIPS_THE_CI = re.compile(r"\s*\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]", re.I)
 MARKER = re.compile(rb"^(<{7}|>{7}) ", re.M)
 MISSING = object()
 
@@ -302,7 +305,7 @@ class Carry:
 
     def commit(self):
         subjects = self.subjects()
-        lines = [f"- {subject}" for subject in subjects[:40]]
+        lines = [f"- {SKIPS_THE_CI.sub('', subject)}" for subject in subjects[:40]]
         if len(subjects) > 40:
             lines.append(f"- and {len(subjects) - 40} more")
         message = f"{SUBJECT}\n\n" + "\n".join(lines) + "\n"

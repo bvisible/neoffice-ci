@@ -88,6 +88,16 @@ class TestWhatIsCarried(CarryCase):
         self.assertIn("- fix: two is three", self.git("log", "-1", "--format=%B", "origin/version-16"))
         self.assertIn("up to date", self.run_tool("--push")[1])
 
+    def test_the_message_of_the_merge_never_stops_the_tests_of_version_16(self):
+        """« [skip ci] » anywhere in the head commit stops every workflow of the push: the robot of the translations writes it."""
+        self.commit("version-15", "chore(i18n): auto-translate new strings [skip ci]", {"app/locale/fr.po": PO.format(bill="Note", total="Total")})
+        self.commit("version-15", "fix: two is three", {"app/a.py": "one = 1\n\n\n\ntwo = 3\n"})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        message = self.git("log", "-1", "--format=%B", "origin/version-16")
+        self.assertIn("- chore(i18n): auto-translate new strings\n- fix: two is three", message)
+        self.assertNotIn("skip ci", message)
+
     def test_a_branch_with_nothing_of_its_own_is_moved_forward(self):
         self.git("push", "-q", "-f", "origin", "version-15:version-16")
         self.commit("version-15", "fix: two is three", {"app/a.py": "two = 3\n"})
