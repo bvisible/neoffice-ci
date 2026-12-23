@@ -80,7 +80,7 @@ jobs:
           BEFORE: ${{ steps.carry.outputs.before }}
         run: |
           git cat-file -e origin/version-16:.github/workflows/build-frontend.yml 2>/dev/null || exit 0
-          changed=$(git diff --name-only "$BEFORE" origin/version-16 | grep -cE '^(frontend|roster|desk|package\.json|yarn\.lock)' || true)
+          changed=$(git diff --name-only "$BEFORE" origin/version-16 | grep -cE '^(frontend|roster|desk|builder/neoffice_editor|package\.json|yarn\.lock)' || true)
           if [ "$changed" != 0 ]; then
             gh workflow run build-frontend.yml -R "$GITHUB_REPOSITORY" --ref version-16
           fi

@@ -6,12 +6,16 @@ Each case runs in a throwaway clone and its origin.
 import contextlib
 import io
 import json
+import os
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
 import carry_to_16 as tool
+
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "carry-to-16.yml"
 
 PO = 'msgid ""\nmsgstr ""\n"Language: fr\\n"\n\nmsgid "Bill"\nmsgstr "{bill}"\n\nmsgid "Total"\nmsgstr "{total}"\n'
 
@@ -184,6 +188,44 @@ class TestWhatIsLeftToAPerson(CarryCase):
         code, said = self.run_tool("--close", work, "--push")
         self.assertEqual(code, 2, said)
         self.assertEqual(self.on_16("app/engine.py"), "major = 17\n")
+
+
+class TestTheFrontEndOf16IsBuilt(CarryCase):
+    """The step of carry-to-16.yml that asks for a build, run as it is written, with a `gh` that only notes the call."""
+
+    def setUp(self):
+        super().setUp()
+        self.commit("version-16", "its build", {".github/workflows/build-frontend.yml": "name: build-frontend\n"})
+        step = WORKFLOW.read_text(encoding="utf-8").split("- name: Build the front end of version-16", 1)[1]
+        self.step = textwrap.dedent(step.split("run: |\n", 1)[1].split("      - name:", 1)[0])
+        self.calls = self.root / "calls"
+        gh = self.root / "bin" / "gh"
+        gh.parent.mkdir()
+        gh.write_text(f'#!/bin/sh\necho "$@" >> "{self.calls}"\n')
+        gh.chmod(0o755)
+
+    def asked(self, path):
+        self.calls.unlink(missing_ok=True)
+        before = self.git("rev-parse", "origin/version-16").strip()
+        self.commit("version-16", f"carried: {path}", {path: "changed\n"})
+        env = dict(os.environ, BEFORE=before, GITHUB_REPOSITORY="bvisible/app",
+            PATH=f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}")
+        subprocess.run(["bash", "-e", "-c", self.step], cwd=self.repo, env=env, check=True, capture_output=True)
+        return self.calls.read_text() if self.calls.exists() else ""
+
+    def test_a_source_of_the_page_asks_for_a_build(self):
+        # builder/neoffice_editor: our extension of Builder's editor, compiled by the same workflow
+        for path in ("frontend/src/a.vue", "roster/src/a.vue", "desk/src/a.vue", "builder/neoffice_editor/src/a.ts",
+                "package.json", "yarn.lock"):
+            with self.subTest(path=path):
+                self.assertEqual(
+                    self.asked(path), "workflow run build-frontend.yml -R bvisible/app --ref version-16\n"
+                )
+
+    def test_what_the_build_does_not_read_asks_for_none(self):
+        for path in ("app/a.py", "app/public/frontend/a.js", "builder/public/builder_plugins/neoffice_editor/main.js"):
+            with self.subTest(path=path):
+                self.assertEqual(self.asked(path), "")
 
 
 if __name__ == "__main__":
