@@ -196,9 +196,13 @@ class Carry:
         return [line for line in lines if line and not line.startswith(BUILT_SUBJECT)]
 
     def built_files(self):
-        """The files only the build robot wrote since the last carry."""
+        """The files only the build robot wrote since the last carry, on either side: a build names its files after their content, so git may
+        see one file that both sides renamed, and a collision then bears a name that only version-16 has."""
+        return self._by_the_robot(self.new, self.old) | self._by_the_robot(self.old, self.new)
+
+    def _by_the_robot(self, without, branch):
         by_robot, by_hand = set(), set()
-        log = self.git("log", "--no-merges", "--name-only", "--format=%x00%s", f"{self.new}..{self.old}")
+        log = self.git("log", "--no-merges", "--no-renames", "--name-only", "--format=%x00%s", f"{without}..{branch}")
         for commit in log.split("\0")[1:]:
             subject, *names = [line for line in commit.split("\n") if line]
             (by_robot if subject.startswith(BUILT_SUBJECT) else by_hand).update(names)

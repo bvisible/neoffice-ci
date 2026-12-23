@@ -108,6 +108,21 @@ class TestWhatIsCarried(CarryCase):
         self.assertEqual(self.on_16("app/public/build.js"), "built of 16\n")
         self.assertIsNone(self.on_16("app/public/chunk.js"))
 
+    def test_two_builds_that_renamed_the_same_chunk_ask_nobody(self):
+        # each build names its files after their content: git sees one file renamed on both sides, under a name only version-16 has
+        chunk = "".join(f"line {n}\n" for n in range(40))
+        self.commit("version-15", "[skip-build] frontend artifacts for 1", {"app/public/assets/page-AAA.js": chunk})
+        self.git("branch", "-f", "version-16", "version-15")
+        self.git("push", "-q", "-f", "origin", "version-16")
+        for branch, name in (("version-15", "page-BBB"), ("version-16", "page-CCC")):
+            self.commit(branch, "[skip-build] frontend artifacts for 3", {
+                "app/public/assets/page-AAA.js": None, f"app/public/assets/{name}.js": chunk + f"{branch}\n"})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.on_16("app/public/assets/page-CCC.js"), chunk + "version-16\n")
+        self.assertIsNone(self.on_16("app/public/assets/page-BBB.js"))
+        self.assertIsNone(self.on_16("app/public/assets/page-AAA.js"))
+
     def test_a_catalogue_is_merged_entry_by_entry(self):
         self.commit("version-16", "i18n", {"app/locale/fr.po": PO.format(bill="Facture 16", total="Total 16")})
         self.commit("version-15", "i18n", {"app/locale/fr.po": PO.format(bill="Note", total="Total")
