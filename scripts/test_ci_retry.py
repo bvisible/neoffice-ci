@@ -11,7 +11,10 @@ HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ci_retry.sh")
 
 def run(body, attempts="3"):
     """Run `body` in a bash that has sourced the helper, with no waiting between attempts."""
-    env = dict(os.environ, CI_RETRY_DELAY="0", CI_RETRY_ATTEMPTS=attempts)
+    env = dict(os.environ, CI_RETRY_DELAY="0")
+    env.pop("CI_RETRY_ATTEMPTS", None)
+    if attempts:
+        env["CI_RETRY_ATTEMPTS"] = attempts
     return subprocess.run(
         ["bash", "-e", "-c", f". '{HELPER}'\n{body}"], capture_output=True, text=True, env=env, timeout=60
     )
@@ -54,6 +57,11 @@ class TestRetry(unittest.TestCase):
     def test_the_number_of_attempts_is_the_one_asked_for(self):
         out = run(self.flaky + "retry flaky 99", attempts="5")
         self.assertEqual(out.returncode, 1)
+        self.assertEqual(self.calls(), 5)
+
+    def test_a_network_that_stays_poor_gets_five_attempts(self):
+        out = run(self.flaky + "retry flaky 4", attempts=None)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertEqual(self.calls(), 5)
 
     def test_the_arguments_of_the_command_are_never_printed(self):

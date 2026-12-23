@@ -8,7 +8,8 @@
 # install`, a push of one of our apps): a red CI, an issue on the tracker, a morning spent on nothing. A real error
 # (a commit that does not install) fails every attempt the same way and still fails the run, a little later.
 #
-# CI_RETRY_ATTEMPTS (default 3) and CI_RETRY_DELAY (seconds before the second attempt, default 20, doubled after each
+# CI_RETRY_ATTEMPTS (default 5: three of them lasted a quarter of an hour, and the network of our CI machine stayed poor longer
+# than that on 23.12.2026, two suites lost before their first test) and CI_RETRY_DELAY (seconds before the second attempt, default 20, doubled after each
 # failure) exist so that the tests do not wait. Only the first word of the command is printed: the arguments of a
 # `bench get-app` carry an access token.
 #
@@ -31,7 +32,7 @@ fi
 unset _ci_patient_node
 
 retry() {
-  local attempts="${CI_RETRY_ATTEMPTS:-3}" delay="${CI_RETRY_DELAY:-20}" attempt=1 status
+  local attempts="${CI_RETRY_ATTEMPTS:-5}" delay="${CI_RETRY_DELAY:-20}" attempt=1 status
   until "$@"; do
     status=$?
     if [ "$attempt" -ge "$attempts" ]; then
