@@ -227,10 +227,13 @@ jobs:
   # catalogue is only a warning, so that no app stays red for what it carried before. Our own apps only: a fork of an
   # upstream app takes its catalogues from upstream, as they are. Cheap (no bench), and a guard that cannot be fetched
   # does not block. See scripts/french_spaces.py.
+  # The ceiling of the short checks is twenty minutes, not five: they last seconds, but they fetch their code and their actions
+  # first, and on 23.12.2026 the CI machine's network made that last longer. Cut at five minutes, a check that had nothing to say
+  # turned the run red while its suite was green.
   french-spaces:
     if: ${{ !github.event.repository.fork }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 20
     name: French typography of the translations (${{ inputs.app }})
     steps:
       - uses: actions/checkout@v4
@@ -265,7 +268,7 @@ jobs:
   preview-mirrors-ci:
     if: ${{ inputs.upstream_preview }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 3
+    timeout-minutes: 20
     name: preview mirrors the normal CI (${{ inputs.app }})
     steps:
       - uses: actions/checkout@v4
@@ -284,7 +287,7 @@ jobs:
   # that rule can move into the app's own pre-commit set. See neoffice-maintenance#329.
   semgrep-report:
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 8
+    timeout-minutes: 20
     name: semgrep report (${{ inputs.app }})
     continue-on-error: true
     steps:
@@ -327,7 +330,7 @@ jobs:
   # See scripts/check_whitelist_permissions.py.
   whitelist-permissions:
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 20
     name: a new web method asks for a right (${{ inputs.app }})
     steps:
       - uses: actions/checkout@v4
@@ -361,7 +364,7 @@ jobs:
   # See scripts/check_dialogs.py.
   dialogs:
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 20
     name: a new window follows the desk's model (${{ inputs.app }})
     steps:
       - uses: actions/checkout@v4
@@ -395,7 +398,7 @@ jobs:
   # See scripts/check_mics.py.
   mics:
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 20
     name: a new microphone is the one microphone (${{ inputs.app }})
     steps:
       - uses: actions/checkout@v4
@@ -430,7 +433,7 @@ jobs:
   # See scripts/check_word_lists.py.
   decision-paths:
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 20
     name: no list of words decides in the assistant's place (${{ inputs.app }})
     steps:
       - uses: actions/checkout@v4
@@ -460,7 +463,7 @@ jobs:
   # not block. See scripts/check_scan_writers.py.
   scan-writers:
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 20
     name: every writer of a scan is declared (${{ inputs.app }})
     steps:
       - uses: actions/checkout@v4
@@ -494,7 +497,7 @@ jobs:
   # does not block. See scripts/check_site_keys.py.
   site-keys:
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 20
     name: no site key switches a feature (${{ inputs.app }})
     steps:
       - uses: actions/checkout@v4
@@ -535,7 +538,7 @@ jobs:
   # suite runs. See scripts/ci_light_change.py.
   gate:
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 20
     name: gate (${{ inputs.app }})
     outputs:
       run: ${{ steps.decide.outputs.run }}
@@ -676,7 +679,7 @@ jobs:
     needs: gate
     if: ${{ needs.gate.outputs.light == 'true' }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 20
     name: documentation and translations only — light check (${{ inputs.app }})
     steps:
       - uses: actions/checkout@v4
