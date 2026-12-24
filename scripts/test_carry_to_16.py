@@ -262,14 +262,18 @@ class TestTheFrontEndOf16IsBuilt(CarryCase):
     def test_a_source_of_the_page_asks_for_a_build(self):
         # builder/neoffice_editor: our extension of Builder's editor, compiled by the same workflow
         for path in ("frontend/src/a.vue", "roster/src/a.vue", "desk/src/a.vue", "builder/neoffice_editor/src/a.ts",
-                "package.json", "yarn.lock"):
+                "package.json", "yarn.lock",
+                # Commera: its dashboard, the plugins and the kit it compiles, and what its Tailwind sheet is made from
+                "dashboard/src/a.vue", "core_plugins/a/plugin.ts", "packages/plugin-kit/a.ts",
+                "commera/builder_plugin/a.ts", "commera/templates/a.html", "commera/public/js/a.js"):
             with self.subTest(path=path):
                 self.assertEqual(
                     self.asked(path), "workflow run build-frontend.yml -R bvisible/app --ref version-16\n"
                 )
 
     def test_what_the_build_does_not_read_asks_for_none(self):
-        for path in ("app/a.py", "app/public/frontend/a.js", "builder/public/builder_plugins/neoffice_editor/main.js"):
+        for path in ("app/a.py", "app/public/frontend/a.js", "builder/public/builder_plugins/neoffice_editor/main.js",
+                "commera/plugin_events.py", "commera/public/commera/assets/index-a1b2c3d4.js"):
             with self.subTest(path=path):
                 self.assertEqual(self.asked(path), "")
 
