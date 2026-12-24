@@ -292,14 +292,16 @@ class TestTheFrontEndOf16IsBuilt(CarryCase):
                 "package.json", "yarn.lock",
                 # Commera: its dashboard, the plugins and the kit it compiles, and what its Tailwind sheet is made from
                 "dashboard/src/a.vue", "core_plugins/a/plugin.ts", "packages/plugin-kit/a.ts",
-                "commera/builder_plugin/a.ts", "commera/templates/a.html", "commera/public/js/a.js"):
+                "commera/builder_plugin/a.ts", "commera/templates/a.html", "commera/public/js/a.js",
+                # The till of POSNext, and the two folders Raven's page is made from
+                "POS/src/a.vue", "apps/web/src/a.tsx", "packages/lib/a.ts"):
             with self.subTest(path=path):
                 self.assertEqual(
                     self.asked(path), "workflow run build-frontend.yml -R bvisible/app --ref version-16\n"
                 )
 
     def test_what_the_build_does_not_read_asks_for_none(self):
-        for path in ("app/a.py", "app/public/frontend/a.js", "builder/public/builder_plugins/neoffice_editor/main.js",
+        for path in ("app/a.py", "app/public/frontend/a.js", "pos_next/public/pos/assets/index-a1b2c3d4.js", "builder/public/builder_plugins/neoffice_editor/main.js",
                 "commera/plugin_events.py", "commera/public/commera/assets/index-a1b2c3d4.js"):
             with self.subTest(path=path):
                 self.assertEqual(self.asked(path), "")
