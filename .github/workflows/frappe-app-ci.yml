@@ -1046,6 +1046,18 @@ jobs:
           # runner dies at collection with ModuleNotFoundError.
           retry ~/frappe-bench/env/bin/pip install --quiet pytest
 
+      - name: One type, one app (static, seconds)
+        # Two apps of the bench that define the same DocType: the last one read wins at each migrate. A type that changed hands
+        # must not come back in the app it left. See scripts/check_one_app_per_type.py. A guard that cannot be fetched must not block.
+        run: |
+          if curl -sfL -o /tmp/check_one_app_per_type.py \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_one_app_per_type.py; then
+            python3 /tmp/check_one_app_per_type.py ~/frappe-bench/apps --app ${{ inputs.app }} \
+              || { [ $? -eq 2 ] && echo "::warning::the folder of the app was not found, the check judged nothing"; }
+          else
+            echo "::warning::check_one_app_per_type.py could not be fetched, the check did not run"
+          fi
+
       - name: New site + install
         working-directory: /home/runner/frappe-bench
         run: |
@@ -1736,6 +1748,18 @@ jobs:
           }
           retry get_app_under_test
           retry ~/frappe-bench/env/bin/pip install --quiet pytest
+
+      - name: One type, one app (static, seconds)
+        # Two apps of the bench that define the same DocType: the last one read wins at each migrate. A type that changed hands
+        # must not come back in the app it left. See scripts/check_one_app_per_type.py. A guard that cannot be fetched must not block.
+        run: |
+          if curl -sfL -o /tmp/check_one_app_per_type.py \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_one_app_per_type.py; then
+            python3 /tmp/check_one_app_per_type.py ~/frappe-bench/apps --app ${{ inputs.app }} \
+              || { [ $? -eq 2 ] && echo "::warning::the folder of the app was not found, the check judged nothing"; }
+          else
+            echo "::warning::check_one_app_per_type.py could not be fetched, the check did not run"
+          fi
 
       - name: New site + install
         timeout-minutes: ${{ inputs.tests_timeout_minutes }}

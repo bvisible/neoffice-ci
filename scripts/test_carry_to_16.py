@@ -246,6 +246,44 @@ class TestWhatIsLeftToAPerson(CarryCase):
         self.assertEqual(code, 0, said)
         self.assertIsNone(self.on_16("app/a.py"))
 
+    def test_a_type_that_went_to_another_app_and_changed_in_version_15_stops_the_carry(self):
+        """Its definition is in another repository on version-16: only a person can take the change there. A new type that
+        looks like it does not receive the change in its place either."""
+        for near in ({}, {"app/y.json": doctype(name="Y")}):
+            with self.subTest(near=list(near)):
+                self.commit("version-16", "x goes to the other app", near or {"app/x.json": None})
+                self.commit("version-15", "a field", {"app/x.json": doctype(extra={f"colour_{len(near)}": "Data"})})
+                code, said = self.run_tool("--push")
+                self.assertEqual((code, "app/x.json" in said), (1, True), said)
+                self.assertIsNone(self.on_16("app/x.json"))
+                self.assertNotIn("colour", self.on_16("app/y.json") or "")
+
+    def test_a_type_that_only_moved_within_its_app_still_receives_the_change(self):
+        self.commit("version-16", "x moves", {"app/x.json": None, "app/other/x.json": doctype(module="Other")})
+        self.commit("version-15", "a field", {"app/x.json": doctype(extra={"colour": "Data"})})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertIn("colour", self.on_16("app/other/x.json"))
+
+    def test_the_change_of_a_dropped_type_is_closed_once_a_person_took_it(self):
+        self.commit("version-16", "x goes to the other app", {"app/x.json": None, "app/y.json": doctype(name="Y")})
+        self.commit("version-15", "a field", {"app/x.json": doctype(extra={"colour": "Data"})})
+        work = self.root / "work"
+        self.assertEqual(self.run_tool("--open", work)[0], 1)
+        self.assertIn("colour", (work / "files" / "app" / "x.json").read_text())
+        (work / "files" / "app" / "x.json").unlink()
+        code, said = self.run_tool("--close", work, "--push")
+        self.assertEqual(code, 0, said)
+        self.assertIsNone(self.on_16("app/x.json"))
+        self.assertNotIn("colour", self.on_16("app/y.json"))
+
+    def test_a_type_that_went_to_another_app_and_did_not_change_stays_there(self):
+        self.commit("version-16", "x goes to the other app", {"app/x.json": None})
+        self.commit("version-15", "elsewhere", {"app/a.py": "one = 15\n\n\n\ntwo = 2\n"})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertIsNone(self.on_16("app/x.json"))
+
     def test_a_merge_that_does_not_read_is_not_pushed(self):
         self.commit("version-15", "broken", {"app/c.py": "def broken(:\n"})
         code, said = self.run_tool("--push")

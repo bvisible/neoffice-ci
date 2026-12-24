@@ -18,7 +18,8 @@ Five kinds of files are settled here, because the answer is always the same; eve
 - `*.pot`: version-16 keeps its own, it is generated from its own sources. One that only repeats an older one of version-15 is
   no template of its own: it follows version-15's, as nothing makes it again on version-16.
 - `*.po`: each entry on its own; a translation version-15 changed wins, everything version-16 has besides stays.
-- `*.json`: each key on its own, lists of fields by their name. A key that both sides changed is left to a person.
+- `*.json`: each key on its own, lists of fields by their name. A key that both sides changed is left to a person, and so is a
+  file version-16 dropped and version-15 changed: its definition may live in another app there.
 
 Exit code: 0 nothing to carry, or carried; 1 a person has to settle files; 2 it could not be judged.
 """
@@ -246,6 +247,29 @@ class Carry:
         log = self.git("log", "-m", "--full-history", "--raw", "--no-abbrev", "--no-renames", "--format=", self.old, "--", path)
         return {oid for line in log.split("\n") if line.startswith(":") for oid in line.split()[2:4]}
 
+    def dropped_definitions(self):
+        """({a .json version-16 dropped and version-15 changed since}, {a .json only version-16 has}). Git sees a rename when the
+        two look alike, and lays the change of a type that went to another app on its neighbour, without a word. A definition
+        that only moved within the app keeps its name: it is in neither."""
+        base = self.git("merge-base", self.old, self.new)
+        gone = self._json_changes("D", base, self.new) & self._json_changes("M", base, self.old)
+        added = self._json_changes("A", base, self.new)
+        names = {path: self._name_in(self.new, path) for path in added} if gone else {}
+        moved = {path for path in gone if (name := self._name_in(base, path)) and name in names.values()}
+        kept = {self._name_in(base, path) for path in moved}
+        return gone - moved, {path for path, name in names.items() if name not in kept}
+
+    def _json_changes(self, kind, older, newer):
+        names = self.git("diff", "--name-only", "--no-renames", f"--diff-filter={kind}", "-z", older, newer, raw=True)
+        return {name for name in names.decode(errors="replace").split("\0") if name.endswith(".json")}
+
+    def _name_in(self, tree, path):
+        try:
+            said = json.loads(self.git.blob(tree, path)[1] or b"")
+        except ValueError:
+            return None
+        return said.get("name") if isinstance(said, dict) else None
+
     def merge(self):
         """Fills ``tree`` (the merged tree, version-16's text where a person has to settle) and ``left``."""
         done = self.git("merge-tree", "--write-tree", "-z", "--no-messages", self.new, self.old, check=False)
@@ -268,6 +292,15 @@ class Carry:
                 if path in conflicts:
                     self.settled.append(path)
                     del conflicts[path]
+        dropped, only_there = self.dropped_definitions()
+        if dropped:
+            for path in only_there & ({name for name in changed if name} | set(conflicts)):
+                conflicts.pop(path, None)
+                writes[path] = self.git.blob(self.new, path)
+            for path in dropped:
+                conflicts.pop(path, None)
+                self.left[path] = self.git.blob(self.old, path)[1]
+                writes[path] = (None, None)
         for path, stages in conflicts.items():
             mode, text = self._settle(path, stages)
             if text is None:
