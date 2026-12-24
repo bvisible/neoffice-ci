@@ -263,7 +263,8 @@ class TestTheGateOfTheAppCi(unittest.TestCase):
         gate = self.gate()
         self.assertIn("ci_light_change.py decide", gate)
         self.assertIn('--base "$last_sha"', gate)
-        self.assertNotIn("github.event.before", gate)
+        # The other step of the gate chooses the tests of a concerned_only run; its own rule is in test_ci_concerned_tests.py.
+        self.assertNotIn("github.event.before", gate.split("- name: Which tests does this change concern?", 1)[0])
 
     def test_a_rerun_always_runs(self):
         self.assertIn("github.run_attempt", self.gate())

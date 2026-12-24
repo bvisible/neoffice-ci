@@ -135,6 +135,38 @@ blocking pytest pass and of `node --test`, and the hub posts on the repository's
 and its failing tests by name (never a traceback, an error message or a parameter). The end of the log is sent only
 when no failing test is found, or when the script cannot run.
 
+## The tests a change concerns, first (`concerned_only`)
+
+The whole suite of a big app takes hours, and a branch pushed every ten minutes never gets a verdict from it. A workflow of
+its own plays, on each push, only the test files that what changed concerns (`scripts/ci_concerned_tests.py` says how they are
+chosen and what past red runs say of the choice; `scripts/ci_run_concerned.py` plays them in one process). The whole suite
+keeps its workflow, without `push`: at night, by hand, and before a wave.
+
+```yaml
+name: Concerned tests
+on:
+  push:
+    branches: [version-15]
+permissions:
+  contents: read
+  actions: read          # reads the last verdict of this workflow: what changed since then is what is judged
+concurrency:
+  group: concerned-tests # one plays, one waits; a replaced run is covered by the next one
+  cancel-in-progress: false
+jobs:
+  ci:
+    uses: bvisible/neoffice-ci/.github/workflows/frappe-app-ci.yml@main
+    with:
+      app: my_app
+      install_apps: erpnext
+      concerned_only: true
+      concerned_budget: 450   # tests that need a site, what the app plays in five to ten minutes
+      lane: concerned
+    secrets: inherit
+```
+
+Its green never stands for the suite's: it reports in its own lane, and the hub keeps no green commit of a lane.
+
 ## A targeted fix (`hotfix-overlay.yml`)
 
 One fix, already on the deploy branch and tried, laid on the base an instance already runs, with no wave: the commits are

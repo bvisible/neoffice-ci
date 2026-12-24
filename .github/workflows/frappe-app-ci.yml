@@ -168,6 +168,23 @@ on:
         required: false
         type: boolean
         default: false
+      concerned_only:
+        description: >-
+          Play only the test files that what changed since the last verdict of the same workflow concerns
+          (scripts/ci_concerned_tests.py chooses them, scripts/ci_run_concerned.py plays them in one process). For a
+          workflow of its own, on push, whose caller grants `contents: read` and `actions: read`, lets one run play and
+          one wait (`cancel-in-progress: false`), and gives it a `lane` ("concerned"): its green never stands for the
+          whole suite's, which plays at night and before a wave.
+        required: false
+        type: boolean
+        default: false
+      concerned_budget:
+        description: >-
+          How many tests that need a site a concerned_only run plays at most (twice that for the surest ones). Give what
+          the app plays in five to ten minutes.
+        required: false
+        type: number
+        default: 450
     secrets:
       CI_REPORT_SECRET:
         required: true
@@ -552,10 +569,11 @@ jobs:
     timeout-minutes: 20
     name: gate (${{ inputs.app }})
     outputs:
-      run: ${{ steps.decide.outputs.run }}
-      reason: ${{ steps.decide.outputs.reason }}
-      light: ${{ steps.decide.outputs.light }}
-      po: ${{ steps.decide.outputs.po }}
+      run: ${{ steps.concerned.outputs.run || steps.decide.outputs.run }}
+      reason: ${{ steps.concerned.outputs.reason || steps.decide.outputs.reason }}
+      light: ${{ steps.concerned.outputs.light || steps.decide.outputs.light }}
+      po: ${{ steps.concerned.outputs.po || steps.decide.outputs.po }}
+      concerned: ${{ steps.concerned.outputs.files }}
     steps:
       - name: Has anything changed since the last green run?
         id: decide
@@ -682,6 +700,62 @@ jobs:
 
           decide false "nothing changed since the green run of ${last_at:0:10} on ${SHA:0:10} (${age_days}d ago) — skipped, no minutes spent"
 
+      # A concerned_only run is chosen here, before it takes one of the places of the machine. The history it reads stays in the
+      # runner's home on our machine: only what is new is fetched. A step that fails leaves no list, and no test job starts.
+      - name: Which tests does this change concern?
+        id: concerned
+        if: ${{ inputs.concerned_only }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APP: ${{ inputs.app }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+          BUDGET: ${{ inputs.concerned_budget }}
+          CALLER: ${{ github.workflow_ref }}
+        run: |
+          set -euo pipefail
+          tools=$(mktemp -d "$RUNNER_TEMP/concerned.XXXXXX")
+          for script in ci_concerned_tests.py ci_light_change.py; do
+            curl -sfL --retry 3 --retry-delay 5 -o "$tools/$script" \
+              "https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/$script"
+          done
+          # The token goes to git by the environment: neither in the command line nor in the kept copy.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          src="$HOME/ci-history/$REPO"
+          mkdir -p "$(dirname "$src")"
+          exec 9>"$src.lock"
+          flock 9
+          if [ ! -d "$src/.git" ]; then
+            git init -q "$src"
+            git -C "$src" remote add origin "https://github.com/$REPO"
+            git -C "$src" config remote.origin.promisor true
+            git -C "$src" config remote.origin.partialclonefilter blob:none
+          fi
+          git -C "$src" fetch -q --no-tags --filter=blob:none --shallow-since="130 days ago" origin "$SHA"
+          git -C "$src" checkout -q --force --detach "$SHA"
+          python3 "$tools/ci_concerned_tests.py" choose --root "$src" --app "$APP" --head "$SHA" --repo "$REPO" \
+            --workflow "$(basename "${CALLER%%@*}")" --branch "$BRANCH" --before "$BEFORE" --budget "$BUDGET" \
+            --out "$tools/picked.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          files=$(python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["files"]))' "$tools/picked.json")
+          verdict=$(python3 -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))["changed"]))' "$tools/picked.json" \
+            | GITHUB_OUTPUT='' python3 "$tools/ci_light_change.py" classify)
+          if [ "$(printf '%s\n' "$verdict" | sed -n 's/^light=//p' | tail -1)" = "true" ]; then
+            {
+              echo "run=false"
+              echo "light=true"
+              echo "po=$(printf '%s\n' "$verdict" | sed -n 's/^po=//p' | tail -1)"
+              echo "reason=only documentation and translations since the last verdict: the light check stands in"
+            } >> "$GITHUB_OUTPUT"
+          elif [ "$files" = "[]" ]; then
+            { echo "run=false"; echo "reason=no test is concerned by this change"; } >> "$GITHUB_OUTPUT"
+          else
+            { echo "run=true"; echo "files=$files"; } >> "$GITHUB_OUTPUT"
+          fi
+
   # What stands in for the suite on a push of documentation and catalogues only (the gate above). A catalogue
   # is read the way `bench compile-po-to-mo` reads it — Babel's lenient `read_po`, then `write_mo` — and not
   # with `msgfmt --check`, which refuses entries Frappe has served for months (two in erpnextswiss). Babel is
@@ -719,7 +793,7 @@ jobs:
     # out or returned nothing leaves the output empty, and the tests run — losing a
     # nightly silently would be worse than the minutes it saves.
     # On our CI machine instead when the repository's variable CI_RUNNER is neoffice-mini: `tests-mini` below.
-    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' && vars.CI_RUNNER != 'neoffice-mini' }}
+    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' && (!inputs.concerned_only || needs.gate.outputs.concerned != '') && vars.CI_RUNNER != 'neoffice-mini' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.tests_timeout_minutes }}
     name: build + tests (${{ inputs.app }})${{ inputs.lane && format(' [lane:{0}]', inputs.lane) || '' }}
@@ -1325,7 +1399,7 @@ jobs:
           curl -sf -o /dev/null http://127.0.0.1:8000/ping && echo "asset stub up on 127.0.0.1:8000"
 
       - name: Run tests
-        if: "!startsWith(inputs.test_args, '--debug-records') && !inputs.parallel_runner"
+        if: "!startsWith(inputs.test_args, '--debug-records') && !inputs.parallel_runner && !inputs.concerned_only"
         working-directory: /home/runner/frappe-bench
         run: |
           bench --site test_site set-config allow_tests true
@@ -1341,7 +1415,7 @@ jobs:
         # Same files, same tests: --total-builds 1 puts everything in one chunk.
         # What changes is isolation — see the `parallel_runner` input above. The
         # runner exits 1 on failure only when CI is set in the environment.
-        if: "!startsWith(inputs.test_args, '--debug-records') && inputs.parallel_runner"
+        if: "!startsWith(inputs.test_args, '--debug-records') && inputs.parallel_runner && !inputs.concerned_only"
         working-directory: /home/runner/frappe-bench
         run: |
           bench --site test_site set-config allow_tests true
@@ -1352,10 +1426,30 @@ jobs:
           TYPE: server
           CI: "Yes"
 
+      - name: Run the tests this change concerns
+        if: ${{ inputs.concerned_only }}
+        timeout-minutes: ${{ inputs.tests_timeout_minutes }}
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench --site test_site set-config allow_tests true
+          set -o pipefail
+          curl -sfL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/ci_run_concerned.py" \
+            https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_run_concerned.py
+          printf '%s' "$CONCERNED" > "$RUNNER_TEMP/concerned.json"
+          cd sites
+          ../env/bin/python "$RUNNER_TEMP/ci_run_concerned.py" "$RUNNER_TEMP/concerned.json" \
+            frappe --site test_site run-tests --app ${{ inputs.app }} 2>&1 | tee "$RUNNER_TEMP/test-output.log"
+        env:
+          CONCERNED: ${{ needs.gate.outputs.concerned }}
+          TYPE: server
+          CI: "Yes"
+
       - name: Pytest (suites invisible to the frappe runner — blocking when pytest_blocking)
         if: inputs.pytest_paths != '' && !startsWith(inputs.test_args, '--debug-records')
         continue-on-error: ${{ !inputs.pytest_blocking }}
         working-directory: /home/runner/frappe-bench/sites
+        env:
+          CONCERNED: ${{ needs.gate.outputs.concerned }}
         run: |
           # The frappe runner only discovers unittest classes; module-level
           # test functions (pytest style) never run under it. This pass makes
@@ -1368,10 +1462,15 @@ jobs:
           rc=0
           ceiling=${{ inputs.pytest_timeout_seconds }}
           for p in ${{ inputs.pytest_paths }}; do
+            targets=("../apps/${{ inputs.app }}/$p")
+            if [ -n "$CONCERNED" ]; then
+              mapfile -t targets < <(python3 -c 'import json, os, sys; [print(f"../apps/{sys.argv[2]}/{f}") for f in json.loads(os.environ["CONCERNED"]) if f.startswith(sys.argv[1].rstrip("/") + "/")]' "$p" "${{ inputs.app }}")
+              if [ "${#targets[@]}" -eq 0 ]; then echo "no picked test file under $p"; continue; fi
+            fi
             echo "==== pytest $p"
             # The exit code of `timeout` is kept apart: 124 means the ceiling stopped the suite, not a failing test
             # (neoffice-maintenance#3941: "10085 passed" in 958 s, and a red job that sent the reader to the code).
-            { timeout "$ceiling" ../env/bin/python -m pytest "../apps/${{ inputs.app }}/$p" -q -p no:cacheprovider --tb=short; echo $? > "$RUNNER_TEMP/pytest-rc"; } 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || true
+            { timeout "$ceiling" ../env/bin/python -m pytest "${targets[@]}" -q -p no:cacheprovider --tb=short; echo $? > "$RUNNER_TEMP/pytest-rc"; } 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || true
             prc=$(cat "$RUNNER_TEMP/pytest-rc" 2>/dev/null || echo 1)
             if [ "$prc" = 124 ]; then
               msg="pytest $p stopped at its ceiling of ${ceiling} s (exit 124), not on a failing test: raise pytest_timeout_seconds in the app's tests.yml"
@@ -1512,7 +1611,7 @@ jobs:
   # says why. The machine is described in neoffice-devops, scripts/ci-mini/.
   tests-mini:
     needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' && vars.CI_RUNNER == 'neoffice-mini' }}
+    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' && (!inputs.concerned_only || needs.gate.outputs.concerned != '') && vars.CI_RUNNER == 'neoffice-mini' }}
     runs-on: [self-hosted, linux, arm64, neoffice-mini]
     # Waiting for a place counts in a job's time: the ceiling is the wait (five hours at most: a wait that gives up
     # would report a red run that says nothing of the code) plus the suite, whose long steps keep their own ceiling
@@ -1986,7 +2085,7 @@ jobs:
           curl -sf -o /dev/null "http://127.0.0.1:$CI_ASSET_PORT/ping" && echo "asset stub up on 127.0.0.1:$CI_ASSET_PORT"
 
       - name: Run tests
-        if: "!startsWith(inputs.test_args, '--debug-records') && !inputs.parallel_runner"
+        if: "!startsWith(inputs.test_args, '--debug-records') && !inputs.parallel_runner && !inputs.concerned_only"
         timeout-minutes: ${{ inputs.tests_timeout_minutes }}
         working-directory: ${{ env.BENCH }}
         run: |
@@ -2000,7 +2099,7 @@ jobs:
           CI: "Yes"
 
       - name: Run tests (parallel runner, one chunk — per-file isolation)
-        if: "!startsWith(inputs.test_args, '--debug-records') && inputs.parallel_runner"
+        if: "!startsWith(inputs.test_args, '--debug-records') && inputs.parallel_runner && !inputs.concerned_only"
         timeout-minutes: ${{ inputs.tests_timeout_minutes }}
         working-directory: ${{ env.BENCH }}
         run: |
@@ -2012,20 +2111,45 @@ jobs:
           TYPE: server
           CI: "Yes"
 
+      - name: Run the tests this change concerns
+        if: ${{ inputs.concerned_only }}
+        timeout-minutes: ${{ inputs.tests_timeout_minutes }}
+        working-directory: ${{ env.BENCH }}
+        run: |
+          bench --site test_site set-config allow_tests true
+          set -o pipefail
+          curl -sfL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/ci_run_concerned.py" \
+            https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_run_concerned.py
+          printf '%s' "$CONCERNED" > "$RUNNER_TEMP/concerned.json"
+          cd sites
+          ../env/bin/python "$RUNNER_TEMP/ci_run_concerned.py" "$RUNNER_TEMP/concerned.json" \
+            frappe --site test_site run-tests --app ${{ inputs.app }} 2>&1 | tee "$RUNNER_TEMP/test-output.log"
+        env:
+          CONCERNED: ${{ needs.gate.outputs.concerned }}
+          TYPE: server
+          CI: "Yes"
+
       - name: Pytest (suites invisible to the frappe runner — blocking when pytest_blocking)
         if: inputs.pytest_paths != '' && !startsWith(inputs.test_args, '--debug-records')
         continue-on-error: ${{ !inputs.pytest_blocking }}
         working-directory: ${{ env.BENCH }}/sites
+        env:
+          CONCERNED: ${{ needs.gate.outputs.concerned }}
         run: |
           set -o pipefail
           ../env/bin/pip install --quiet pytest
           rc=0
           ceiling=${{ inputs.pytest_timeout_seconds }}
           for p in ${{ inputs.pytest_paths }}; do
+            targets=("../apps/${{ inputs.app }}/$p")
+            if [ -n "$CONCERNED" ]; then
+              mapfile -t targets < <(python3 -c 'import json, os, sys; [print(f"../apps/{sys.argv[2]}/{f}") for f in json.loads(os.environ["CONCERNED"]) if f.startswith(sys.argv[1].rstrip("/") + "/")]' "$p" "${{ inputs.app }}")
+              if [ "${#targets[@]}" -eq 0 ]; then echo "no picked test file under $p"; continue; fi
+            fi
             echo "==== pytest $p"
             # The exit code of `timeout` is kept apart: 124 means the ceiling stopped the suite, not a failing test
             # (neoffice-maintenance#3941: "10085 passed" in 958 s, and a red job that sent the reader to the code).
-            { timeout "$ceiling" ../env/bin/python -m pytest "../apps/${{ inputs.app }}/$p" -q -p no:cacheprovider --tb=short; echo $? > "$RUNNER_TEMP/pytest-rc"; } 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || true
+            { timeout "$ceiling" ../env/bin/python -m pytest "${targets[@]}" -q -p no:cacheprovider --tb=short; echo $? > "$RUNNER_TEMP/pytest-rc"; } 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || true
             prc=$(cat "$RUNNER_TEMP/pytest-rc" 2>/dev/null || echo 1)
             if [ "$prc" = 124 ]; then
               msg="pytest $p stopped at its ceiling of ${ceiling} s (exit 124), not on a failing test: raise pytest_timeout_seconds in the app's tests.yml"
