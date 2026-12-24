@@ -118,6 +118,33 @@ class TestWhatIsCarried(CarryCase):
         self.assertEqual(self.on_16("app/public/build.js"), "built of 16\n")
         self.assertIsNone(self.on_16("app/public/chunk.js"))
 
+    def test_a_template_that_only_repeats_an_older_one_of_version_15_follows_it(self):
+        """Nothing makes the template again on version-16: a copy left there stayed behind the strings that were carried."""
+        self.commit("version-16", "no template of its own", {"app/main.pot": "a\n"})
+        self.commit("version-15", "feat: a page", {"app/a.py": "one = 1\n\n\n\ntwo = 3\n", "app/main.pot": "a\nb\n"})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.on_16("app/main.pot"), "a\nb\n")
+
+    def test_a_template_an_earlier_carry_left_behind_is_caught_up_by_the_next_one(self):
+        self.commit("version-16", "no template of its own", {"app/main.pot": "a\n"})
+        self.commit("version-15", "feat: a page", {"app/main.pot": "a\nb\n"})
+        self.git("checkout", "-q", "version-16")
+        self.git("merge", "-q", "-s", "ours", "-m", "a carry that kept the old template", "version-15")
+        self.git("push", "-q", "origin", "version-16")
+        self.commit("version-15", "fix: two is three", {"app/a.py": "one = 1\n\n\n\ntwo = 3\n"})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.on_16("app/main.pot"), "a\nb\n")
+
+    def test_a_first_template_is_carried_and_one_that_version_16_dropped_stays_out(self):
+        self.commit("version-16", "no template", {"app/main.pot": None})
+        self.commit("version-15", "feat: a page", {"app/main.pot": "a\nb\n", "app/part/main.pot": "c\n"})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.on_16("app/part/main.pot"), "c\n")
+        self.assertIsNone(self.on_16("app/main.pot"))
+
     def test_two_builds_that_renamed_the_same_chunk_ask_nobody(self):
         # each build names its files after their content: git sees one file renamed on both sides, under a name only version-16 has
         chunk = "".join(f"line {n}\n" for n in range(40))

@@ -15,7 +15,8 @@ Five kinds of files are settled here, because the answer is always the same; eve
 - `.github/`: version-16 keeps its own. Its workflows run on another bench (and the token of a workflow may not write them).
 - a front end that the CI builds and commits: version-16 keeps its own, built from its own sources (`build-frontend.yml`). The
   one a release of the cockpit commits with its pin is such a build too; the pin itself is carried.
-- `*.pot`: version-16 keeps its own, it is generated from its own sources.
+- `*.pot`: version-16 keeps its own, it is generated from its own sources. One that only repeats an older one of version-15 is
+  no template of its own: it follows version-15's, as nothing makes it again on version-16.
 - `*.po`: each entry on its own; a translation version-15 changed wins, everything version-16 has besides stays.
 - `*.json`: each key on its own, lists of fields by their name. A key that both sides changed is left to a person.
 
@@ -226,6 +227,25 @@ class Carry:
                 by_hand.update(names)
         return by_robot - by_hand
 
+    def copied_templates(self):
+        """The templates to take from version-15: version-16 has no text of its own for them, at most an older one of version-15."""
+        mine, theirs = self._template_blobs(self.new), self._template_blobs(self.old)
+        base = self._template_blobs(self.git("merge-base", self.old, self.new))
+        return {
+            path
+            for path, blob in theirs.items()
+            if mine.get(path) != blob and (mine[path] in self._past_blobs(path) if path in mine else path not in base)
+        }
+
+    def _template_blobs(self, tree):
+        entries = self.git("ls-tree", "-r", "-z", tree, raw=True).decode(errors="replace").split("\0")
+        return {path: info.split()[2] for info, _tab, path in (entry.partition("\t") for entry in entries) if path.endswith(".pot")}
+
+    def _past_blobs(self, path):
+        """Every text the file ever had on version-15, those that a merge gave it included."""
+        log = self.git("log", "-m", "--full-history", "--raw", "--no-abbrev", "--no-renames", "--format=", self.old, "--", path)
+        return {oid for line in log.split("\n") if line.startswith(":") for oid in line.split()[2:4]}
+
     def merge(self):
         """Fills ``tree`` (the merged tree, version-16's text where a person has to settle) and ``left``."""
         done = self.git("merge-tree", "--write-tree", "-z", "--no-messages", self.new, self.old, check=False)
@@ -240,10 +260,11 @@ class Carry:
             conflicts.setdefault(path, {})[int(stage)] = oid
         writes = {}
         own = {path for path in self.built_files()}
+        copied = self.copied_templates()
         changed = self.git("diff", "--name-only", "--no-renames", "-z", self.new, tree, raw=True).decode().split("\0")
-        for path in {name for name in changed if name} | set(conflicts):
+        for path in {name for name in changed if name} | set(conflicts) | copied:
             if path.startswith(".github/") or path.endswith(".pot") or path in own:
-                writes[path] = self.git.blob(self.new, path)
+                writes[path] = self.git.blob(self.old if path in copied else self.new, path)
                 if path in conflicts:
                     self.settled.append(path)
                     del conflicts[path]
