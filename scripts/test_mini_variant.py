@@ -105,6 +105,20 @@ class TheTwoTestJobsRunTheSameSteps(unittest.TestCase):
         self.assertNotRegex(self.machine, r"(?m)^    services:")
         self.assertRegex(self.machine, r"(?m)^    runs-on: \[self-hosted, linux, arm64, neoffice-mini\]$")
 
+    def test_what_reads_the_code_alone_is_judged_before_a_place_is_asked(self):
+        """neoffice-activity, 24.12: twelve minutes in the queue, then red in six seconds on a guard that needs no bench."""
+        names = step_names(self.machine)
+        place = names.index("Take a place on the CI machine (four heavy suites at most at once)")
+        for guard in (
+            "Test modules that break the run for everyone (static, seconds)",
+            "A new test does not act as Administrator (static, seconds)",
+        ):
+            with self.subTest(guard=guard):
+                self.assertLess(names.index(guard), place)
+        # what a place gives (its bench, its database, its two Redis) is only read once it is held
+        before = self.machine.split("ci-slot acquire")[0]
+        self.assertNotRegex(before, r"env\.BENCH|\$CI_(?:DB_NAME|REDIS|ASSET_PORT|RATES_PORT)|ci-slot configure-bench")
+
     def test_the_place_is_freed_whatever_happened(self):
         last = re.split(r"(?m)^      - name: ", self.machine)[-1]
         self.assertTrue(last.startswith("Free the place"), "the release must be the last step")
