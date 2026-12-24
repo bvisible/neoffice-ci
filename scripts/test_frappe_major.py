@@ -35,6 +35,7 @@ DEFAULTS = {
     "upstream_preview": "false",
     "frappe_major": "",
     "skip_build": "false",
+    "skip_dependency_assets": "false",
     "switch_on_keys": "",
 }
 SIXTEEN = {"python-version": "3.14", "node_version": "24", "frappe_major": "16"}
@@ -67,6 +68,12 @@ def expand(script, values):
         return values[match.group(1)]
 
     out = re.sub(r"\$\{\{\s*inputs\.([A-Za-z0-9_-]+)\s*\}\}", value, script)
+    # `inputs.x && ' --option' || ''`: the option when the input is true, nothing otherwise
+    out = re.sub(
+        r"\$\{\{\s*inputs\.([A-Za-z0-9_-]+) && '([^']*)' \|\| ''\s*\}\}",
+        lambda match: match.group(2) if values[match.group(1)] == "true" else "",
+        out,
+    )
     out = re.sub(r"\$\{\{\s*secrets\.FLEET_READ_TOKEN\s*\}\}", "", out)  # no token: the deps are public
     assert "${{" not in out, "an expression the test does not know is left: " + out[out.index("${{") :][:80]
     return out
@@ -173,6 +180,16 @@ class TestTheStepsPlayed(unittest.TestCase):
                 "bench get-app builder https://github.com/frappe/builder --branch v1.40.1 --overwrite",
             ],
         )
+
+    def test_the_screens_of_the_dependencies_are_left_out_only_when_asked(self):
+        for frappe in ({}, SIXTEEN, {"frappe_major": "fleet-16"}):
+            with self.subTest(frappe=frappe):
+                asked = dict(frappe, skip_dependency_assets="true")
+                before = [c for c in self.play("Get dependency apps", frappe) if c.startswith("bench get-app")]
+                after = [c for c in self.play("Get dependency apps", asked) if c.startswith("bench get-app")]
+                self.assertTrue(before)
+                self.assertFalse([c for c in before if "--skip-assets" in c], before)
+                self.assertEqual(after, [c + " --skip-assets" for c in before])
 
     def test_a_dependency_frappe_16_has_no_source_for_stops_the_run(self):
         values = dict(DEFAULTS, **SIXTEEN, install_apps="erpnext,hrms")

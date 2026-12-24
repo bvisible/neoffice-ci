@@ -104,6 +104,17 @@ on:
         required: false
         type: boolean
         default: false
+      skip_dependency_assets:
+        description: >-
+          Get the apps of `install_apps` with --skip-assets: their Python and node packages are installed, their screens are
+          not built. For a suite that renders no page and sends no mail built from them. On 2026-12-24 the build of
+          erpnext's screens (Frappe 16: its bundles, banking, three islands) filled the 60 minutes of the step on a busy
+          machine, for a suite of Python tests that never reads them. `skip_build` is about the app under test alone.
+          Without erpnext's build the bench has no sites/assets/assets.json at all: see build_frappe_assets. False (the
+          default): the commands are the ones they always were.
+        required: false
+        type: boolean
+        default: false
       build_frappe_assets:
         description: "Run `bench build --app frappe` before the tests. The bench is initialised with --skip-assets, so it has no sites/assets/assets.json; frappe's bundled_asset() reads that manifest without a guard, and any render of a frappe web template (a 404, an error page) then dies on \"'NoneType' object has no attribute 'get'\". Set it for a suite that renders web pages — builder's page tests assert the 404 of an unpublished page. The fleet never hits it: the update pipeline builds frappe on every instance at every update."
         required: false
@@ -994,7 +1005,7 @@ jobs:
             # --overwrite: an attempt that died half way (yarn, pip) leaves apps/<dep>, and without the flag the next
             # `bench get-app` would stop to ask whether to replace it.
             if [ "${{ inputs.upstream_preview }}" = "true" ] && [ "$dep" = "erpnext" ]; then
-              retry bench get-app erpnext https://github.com/frappe/erpnext --branch version-15 --overwrite
+              retry bench get-app erpnext https://github.com/frappe/erpnext --branch version-15 --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}
               continue
             fi
             # Another Frappe major: upstream's dependencies at the tags of the pinned frappe, or our own branches (fleet-16).
@@ -1002,15 +1013,15 @@ jobs:
               # shellcheck source=/dev/null
               . ~/ci_frappe_target.sh
               src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep" "$AUTH") || exit 1
-              get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite; }
+              get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}; }
               retry get_dep_upstream
               continue
             fi
             # The repository is named with dashes or with underscores: both are tried inside ONE attempt, so the name
             # that does not exist (an immediate 404) never costs a wait.
             get_dep() {
-              bench get-app "$dep" "${AUTH}bvisible/${dep//_/-}" --branch version-15 --overwrite \
-                || bench get-app "$dep" "${AUTH}bvisible/${dep}" --branch version-15 --overwrite
+              bench get-app "$dep" "${AUTH}bvisible/${dep//_/-}" --branch version-15 --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }} \
+                || bench get-app "$dep" "${AUTH}bvisible/${dep}" --branch version-15 --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}
             }
             retry get_dep
           done
@@ -1689,7 +1700,7 @@ jobs:
             dep="$(echo "$dep" | xargs)"
             [ -z "$dep" ] && continue
             if [ "${{ inputs.upstream_preview }}" = "true" ] && [ "$dep" = "erpnext" ]; then
-              retry bench get-app erpnext https://github.com/frappe/erpnext --branch version-15 --overwrite
+              retry bench get-app erpnext https://github.com/frappe/erpnext --branch version-15 --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}
               continue
             fi
             # Another Frappe major: upstream's dependencies at the tags of the pinned frappe, or our own branches (fleet-16).
@@ -1697,13 +1708,13 @@ jobs:
               # shellcheck source=/dev/null
               . ~/ci_frappe_target.sh
               src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep" "$AUTH") || exit 1
-              get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite; }
+              get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}; }
               retry get_dep_upstream
               continue
             fi
             get_dep() {
-              bench get-app "$dep" "${AUTH}bvisible/${dep//_/-}" --branch version-15 --overwrite \
-                || bench get-app "$dep" "${AUTH}bvisible/${dep}" --branch version-15 --overwrite
+              bench get-app "$dep" "${AUTH}bvisible/${dep//_/-}" --branch version-15 --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }} \
+                || bench get-app "$dep" "${AUTH}bvisible/${dep}" --branch version-15 --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}
             }
             retry get_dep
           done
