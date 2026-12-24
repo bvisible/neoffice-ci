@@ -55,6 +55,19 @@ class ConcernedOnly(unittest.TestCase):
         place = step(self.sides["tests-mini"], "Take a place on the CI machine (four heavy suites at most at once)")
         self.assertIn("CI_SLOT_SHORT: ${{ inputs.concerned_only && '1' || '' }}", place)
 
+    def test_a_push_whose_run_was_replaced_is_judged_by_the_guards_of_the_next(self):
+        self.assertIn("base: ${{ steps.concerned.outputs.base }}", self.gate)
+        for name in ("client-names", "french-spaces", "whitelist-permissions", "dialogs", "mics", "tests", "tests-mini"):
+            with self.subTest(job=name):
+                block = job(self.text, name)
+                self.assertIn("    needs: gate\n", block)
+                self.assertIn("!cancelled()", block.split("steps:")[0], "a gate that fails must not switch the guard off")
+                self.assertRegex(block, r"(?:BASE|BEFORE): \$\{\{ needs\.gate\.outputs\.base \|\| ")
+                self.assertNotRegex(block, r"(?:BASE|BEFORE): \$\{\{ github\.event")
+
+    def test_the_count_that_stops_nothing_waits_for_the_night(self):
+        self.assertIn("if: ${{ !inputs.concerned_only }}", job(self.text, "semgrep-report").split("steps:")[0])
+
     def test_the_token_is_never_on_a_command_line(self):
         chosen = step(self.gate, "Which tests does this change concern?")
         self.assertNotIn("x-access-token:$", chosen)

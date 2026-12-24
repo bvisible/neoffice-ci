@@ -69,7 +69,9 @@ MUST = 50
 HISTORY = "120 days ago"
 # The steps of the jobs `tests` and `tests-mini` that say a run gave its verdict.
 PLAYED = "Run the tests this change concerns"
-ALWAYS_PLAYED = "JavaScript tests of the app (node --test, seconds)"
+CHOSEN = "Which tests does this change concern?"
+TESTS_JOB = "build + tests"
+LIGHT_JOB = "light check"
 FAILED = re.compile(r"(?:FAIL|ERROR):? +\w+ \(([A-Za-z_][\w.]*)\)")
 FAILED_PYTEST = re.compile(r"(?:FAILED|ERROR) (?:\.\./)*(?:apps/\w+/)?(\S+?/test_[^/\s:]+\.py)")
 RUNS_READ = 60
@@ -412,6 +414,17 @@ def red_files(log: str) -> set[str]:
     return files
 
 
+def nothing_was_concerned(jobs: list[dict]) -> bool:
+    """The run chose, found no test to play, and what is red there is a guard beside the tests.
+
+    A guard can stay red all day (a translation, a window). Without this the day would have no verdict, and the range of
+    every run would start from the morning."""
+    chose = any(step["name"] == CHOSEN and step.get("conclusion") == "success" for job in jobs for step in job.get("steps") or [])
+    played = [job.get("conclusion") for job in jobs if TESTS_JOB in job["name"]]
+    light = [job.get("conclusion") for job in jobs if LIGHT_JOB in job["name"]]
+    return chose and set(played) <= {"skipped"} and set(light) <= {"skipped", "success"}
+
+
 def last_verdict(github, repo: str, workflow: str, branch: str) -> tuple[str, list[str]]:
     """The commit of the last run that gave a verdict, and the test files that were red there; ("", []) when none did."""
     base = f"repos/{repo}/actions"
@@ -425,12 +438,17 @@ def last_verdict(github, repo: str, workflow: str, branch: str) -> tuple[str, li
         reds += 1
         if reds > REDS_READ:
             break
-        for job in github(f"{base}/runs/{run['id']}/jobs?per_page=50").get("jobs") or []:
+        jobs = github(f"{base}/runs/{run['id']}/jobs?per_page=50").get("jobs") or []
+        if nothing_was_concerned(jobs):
+            return run["head_sha"], []
+        for job in jobs:
             steps = {step["name"]: step.get("conclusion") for step in job.get("steps") or []}
             if steps.get(PLAYED) not in ("success", "failure"):
                 continue
+            if steps[PLAYED] == "success":  # what is red is the JavaScript, or a guard beside the tests
+                return run["head_sha"], []
             red = sorted(red_files(github.raw(f"{base}/jobs/{job['id']}/logs")))
-            if red or steps.get(ALWAYS_PLAYED) == "failure":
+            if red:
                 return run["head_sha"], red
     return "", []
 

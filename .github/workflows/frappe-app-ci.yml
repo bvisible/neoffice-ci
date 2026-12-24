@@ -209,12 +209,13 @@ jobs:
   # inside a PUBLIC repo would itself be the leak. Without it the structural half
   # still runs, and the log says so.
   client-names:
+    needs: gate
     # PUBLIC repos only. The private ones -- neoffice-theme, nora, erpnextswiss,
     # the tracker itself -- name clients on purpose: that is what a private repo
     # is for, and a guard that fought it there would be turned off everywhere.
     # Measured the hard way on 2026-09-10: the first run of this job failed on
     # neoffice_theme, which is private and legitimately full of client names.
-    if: ${{ !github.event.repository.private }}
+    if: ${{ !cancelled() && !github.event.repository.private }}
     runs-on: ubuntu-latest
     # Ten minutes, not three: a full-history checkout of a large repository alone can take
     # most of three (a webshop pull request was cancelled at the limit, #720).
@@ -236,7 +237,7 @@ jobs:
       - name: Does this change name a client?
         env:
           CLIENT_NAME_PATTERNS: ${{ secrets.CLIENT_NAME_PATTERNS }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ needs.gate.outputs.base || github.event.before }}
         run: |
           # A push carries what came before it; anything else (a PR, a schedule, the
           # first push of a branch) is checked whole rather than skipped -- a guard
@@ -259,7 +260,8 @@ jobs:
   # first, and on 23.12.2026 the CI machine's network made that last longer. Cut at five minutes, a check that had nothing to say
   # turned the run red while its suite was green.
   french-spaces:
-    if: ${{ !github.event.repository.fork }}
+    needs: gate
+    if: ${{ !cancelled() && !github.event.repository.fork }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: French typography of the translations (${{ inputs.app }})
@@ -271,7 +273,7 @@ jobs:
 
       - name: Is there a plain space before a French sign in a new translation?
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ needs.gate.outputs.base || github.event.before }}
           BASE_REF: ${{ github.base_ref }}
         run: |
           if ! curl -sfL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/french_spaces.py" \
@@ -314,6 +316,8 @@ jobs:
   # per rule so the debt can be paid rule by rule, and the day a count reaches zero
   # that rule can move into the app's own pre-commit set. See neoffice-maintenance#329.
   semgrep-report:
+    # Three to four minutes for a count that stops nothing: the run of the night prints it, not each push.
+    if: ${{ !inputs.concerned_only }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: semgrep report (${{ inputs.app }})
@@ -357,6 +361,8 @@ jobs:
   # with (a new branch, a nightly run), or a guard that cannot be fetched: it does not block.
   # See scripts/check_whitelist_permissions.py.
   whitelist-permissions:
+    needs: gate
+    if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: a new web method asks for a right (${{ inputs.app }})
@@ -367,7 +373,7 @@ jobs:
 
       - name: Read what this push adds
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ needs.gate.outputs.base || github.event.pull_request.base.sha || github.event.before }}
         run: |
           case "$BASE" in
             ""|0000000000000000000000000000000000000000) echo "no base to compare with: skipped"; exit 0 ;;
@@ -391,6 +397,8 @@ jobs:
   # refused window says nothing about the tests. No base, or a guard that cannot be fetched: it does not block.
   # See scripts/check_dialogs.py.
   dialogs:
+    needs: gate
+    if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: a new window follows the desk's model (${{ inputs.app }})
@@ -401,7 +409,7 @@ jobs:
 
       - name: Read what this push adds
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ needs.gate.outputs.base || github.event.pull_request.base.sha || github.event.before }}
         run: |
           case "$BASE" in
             ""|0000000000000000000000000000000000000000) echo "no base to compare with: skipped"; exit 0 ;;
@@ -425,6 +433,8 @@ jobs:
   # own: a refused microphone says nothing about the tests. No base, or a guard that cannot be fetched: it does not block.
   # See scripts/check_mics.py.
   mics:
+    needs: gate
+    if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: a new microphone is the one microphone (${{ inputs.app }})
@@ -435,7 +445,7 @@ jobs:
 
       - name: Read what this push adds
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ needs.gate.outputs.base || github.event.pull_request.base.sha || github.event.before }}
         run: |
           case "$BASE" in
             ""|0000000000000000000000000000000000000000) echo "no base to compare with: skipped"; exit 0 ;;
@@ -574,6 +584,9 @@ jobs:
       light: ${{ steps.concerned.outputs.light || steps.decide.outputs.light }}
       po: ${{ steps.concerned.outputs.po || steps.decide.outputs.po }}
       concerned: ${{ steps.concerned.outputs.files }}
+      # Where a concerned_only run starts from. A push whose run was replaced while it waited is judged by the next one: the
+      # guards of what a push adds start there too: from the last push's own parent, the replaced one would go through.
+      base: ${{ steps.concerned.outputs.base }}
     steps:
       - name: Has anything changed since the last green run?
         id: decide
@@ -741,6 +754,7 @@ jobs:
             --workflow "$(basename "${CALLER%%@*}")" --branch "$BRANCH" --before "$BEFORE" --budget "$BUDGET" \
             --out "$tools/picked.json" | tee -a "$GITHUB_STEP_SUMMARY"
           files=$(python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["files"]))' "$tools/picked.json")
+          python3 -c 'import json, sys; print("base=" + json.load(open(sys.argv[1]))["base"])' "$tools/picked.json" >> "$GITHUB_OUTPUT"
           verdict=$(python3 -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))["changed"]))' "$tools/picked.json" \
             | GITHUB_OUTPUT='' python3 "$tools/ci_light_change.py" classify)
           if [ "$(printf '%s\n' "$verdict" | sed -n 's/^light=//p' | tail -1)" = "true" ]; then
@@ -846,7 +860,7 @@ jobs:
         # write the exception. See scripts/check_test_roles.py (and the tool: frappe/tests/roles.py of our fork).
         # No base to compare with (a new branch, a nightly run), or a guard that cannot be fetched: it does not block.
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ needs.gate.outputs.base || github.event.pull_request.base.sha || github.event.before }}
         run: |
           case "$BASE" in
             ""|0000000000000000000000000000000000000000) echo "no base to compare with: skipped"; exit 0 ;;
@@ -1655,7 +1669,7 @@ jobs:
 
       - name: A new test does not act as Administrator (static, seconds)
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ needs.gate.outputs.base || github.event.pull_request.base.sha || github.event.before }}
         run: |
           case "$BASE" in
             ""|0000000000000000000000000000000000000000) echo "no base to compare with: skipped"; exit 0 ;;

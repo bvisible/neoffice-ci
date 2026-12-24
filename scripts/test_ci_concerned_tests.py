@@ -3,6 +3,7 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -131,9 +132,11 @@ class SinceWhen(unittest.TestCase):
     def job(number, played, javascript="success"):
         return {
             "id": number,
+            "name": "ci / build + tests (shop)",
+            "conclusion": "failure",
             "steps": [
                 {"name": concerned.PLAYED, "conclusion": played},
-                {"name": concerned.ALWAYS_PLAYED, "conclusion": javascript},
+                {"name": "JavaScript tests", "conclusion": javascript},
             ],
         }
 
@@ -163,6 +166,24 @@ class SinceWhen(unittest.TestCase):
         github = self.github([self.run_of(2, "failure")], {2: [self.job(7, "success", "failure")]}, {7: "not ok 1 - x\n"})
         self.assertEqual(concerned.last_verdict(github, "o/r", "w.yml", "main"), ("sha2", []))
 
+    def test_a_guard_that_stays_red_beside_green_tests_does_not_take_the_verdict_away(self):
+        github = self.github([self.run_of(1, "success"), self.run_of(2, "failure")], {2: [self.job(7, "success")]})
+        self.assertEqual(concerned.last_verdict(github, "o/r", "w.yml", "main"), ("sha2", []))
+
+    def test_nor_when_no_test_was_concerned(self):
+        def jobs(chosen="success", light="skipped"):
+            return [
+                {"name": "ci / gate (shop)", "conclusion": chosen, "steps": [{"name": concerned.CHOSEN, "conclusion": chosen}]},
+                {"name": "ci / build + tests (shop)", "conclusion": "skipped", "steps": []},
+                {"name": "ci / documentation and translations only — light check (shop)", "conclusion": light, "steps": []},
+                {"name": "ci / a guard (shop)", "conclusion": "failure", "steps": []},
+            ]
+
+        for given, expected in ((jobs(), "sha2"), (jobs(light="failure"), "sha1"), (jobs(chosen="failure"), "sha1")):
+            with self.subTest(expected=expected):
+                github = self.github([self.run_of(1, "success"), self.run_of(2, "failure")], {2: given})
+                self.assertEqual(concerned.last_verdict(github, "o/r", "w.yml", "main"), (expected, []))
+
     def test_no_verdict_at_all_starts_from_the_push(self):
         repository = Repository()
         self.addCleanup(repository.folder.cleanup)
@@ -184,8 +205,10 @@ class SinceWhen(unittest.TestCase):
 class TheStepsItReadsAreThoseOfTheWorkflow(unittest.TestCase):
     def test_both_test_jobs_carry_them(self):
         text = (HERE.parent / ".github" / "workflows" / "frappe-app-ci.yml").read_text(encoding="utf-8")
-        for name in (concerned.PLAYED, concerned.ALWAYS_PLAYED):
-            self.assertEqual(text.count(f"      - name: {name}\n"), 2, name)
+        self.assertEqual(text.count(f"      - name: {concerned.PLAYED}\n"), 2)
+        self.assertEqual(text.count(f"      - name: {concerned.CHOSEN}\n"), 1)
+        self.assertEqual(len(re.findall(rf"(?m)^    name: {re.escape(concerned.TESTS_JOB)} \(", text)), 2)
+        self.assertEqual(len(re.findall(rf"(?m)^    name: .*{re.escape(concerned.LIGHT_JOB)} \(", text)), 1)
 
 
 if __name__ == "__main__":
