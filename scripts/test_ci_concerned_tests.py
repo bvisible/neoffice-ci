@@ -101,6 +101,18 @@ class WhatIsPicked(unittest.TestCase):
     def test_a_word_of_a_document_concerns_nobody(self):
         self.assertEqual(self.names({"README.md": "net_price is a price\n"}), set())
 
+    def test_the_words_of_a_built_file_concern_nobody(self):
+        """Its build carries every library: a bundle of the till had 19 test files played for words like « ERROR »."""
+        words = "cart_total test_total shop cart "
+        # the same words written by somebody, in a file whose name has eight letters where a build puts its fingerprint
+        self.assertIn("test_cart.py", self.names({"shop/public/css/till-planning.css": words + "\n"}))
+        for path, text in {
+            "shop/public/pos/assets/cart-A1b2_C3d.css": words + "\n",  # a fingerprint in its name
+            "shop/public/pos/worker.html": words * 30 + "\n",  # a line no one writes
+        }.items():
+            with self.subTest(path=path):
+                self.assertNotIn("test_cart.py", self.names({path: text}))
+
     def test_the_budget_bounds_the_run_but_not_what_changed_itself(self):
         many = {f"shop/tests/test_more_{i}.py": FILES["shop/tests/test_price.py"] for i in range(30)}
         self.repository.commit(many)

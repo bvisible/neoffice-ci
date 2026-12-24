@@ -63,6 +63,10 @@ COMMON = frozenset(
 )
 # A word that more test files than this hold tells one subject from another no more.
 RARE_IN = 40
+# A file written by a build and committed beside its sources (the bundles of the till): a line longer than this, or a name that
+# carries a fingerprint. Its words are those of every library, and a push that carried one looked concerned by hundreds of tests.
+BUILT_LINE = 500
+BUILT_NAME = re.compile(r"/public/.*(?:-(?=[\w-]{0,7}[0-9A-Z])[\w-]{8}\.(?:js|mjs|css)|\.map)$")
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 DEFINITIONS = (*FUNCTIONS, ast.ClassDef)
 MUST = 50
@@ -100,6 +104,7 @@ class Change:
         self.old_lines: list[tuple[int, int]] = []
         self.new_lines: list[tuple[int, int]] = []
         self.added = False
+        self.built = bool(BUILT_NAME.search(path))
 
 
 def read_changes(diff: str) -> list[Change]:
@@ -131,6 +136,7 @@ def read_changes(diff: str) -> list[Change]:
             now.old_lines.append((a, a + an))
             now.new_lines.append((b, b + bn))
         elif line[:1] in "+-":
+            now.built = now.built or len(line) > BUILT_LINE
             now.words.update(WORD.findall(line[1:]))
     return changes
 
@@ -293,7 +299,7 @@ def rank(app: App, changes: list[Change], read_old=None, also=(), together=None)
         base = os.path.basename(path)
         folder = doctype_folder(path)
         # The words of a catalogue are the words of every screen.
-        if not path.endswith((".po", ".pot")):
+        if not path.endswith((".po", ".pot")) and not change.built:
             words.update(change.words.keys())
         extension = os.path.splitext(base)[1]
         module = app.module_of(path) if path.endswith(".py") else ""
