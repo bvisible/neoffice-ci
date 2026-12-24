@@ -82,6 +82,15 @@ jobs:
           git cat-file -e origin/version-16:.github/workflows/build-frontend.yml 2>/dev/null || exit 0
           changed=$(git diff --name-only "$BEFORE" origin/version-16 | grep -cE '^(frontend|roster|desk|dashboard|core_plugins|packages/|apps/web|POS/|builder/neoffice_editor|commera/(builder_plugin|templates|www|public/(css|js))|package\.json|yarn\.lock)' || true)
           if [ "$changed" != 0 ]; then
+            # The run has the robot for actor: a workflow that guards against it answers « skipped », and one without `workflow_dispatch`
+            # is refused. version-16 reads its own `.github/`, which the carry leaves alone. Two equal branches share their build.
+            build=$(git show origin/version-16:.github/workflows/build-frontend.yml)
+            if ! git diff --quiet origin/version-15 origin/version-16 &&
+                { ! grep -qE '^ *workflow_dispatch:' <<< "$build" || grep -E '^ *if:.*github\.actor != ' <<< "$build" | grep -qv workflow_dispatch; }; then
+              echo "the build-frontend.yml of version-16 cannot be started by the carry (it needs workflow_dispatch, and no guard on the robot): its page stays older than its sources" | tee "$RUNNER_TEMP/not-built"
+              echo "::error title=version-16 is not built::$(cat "$RUNNER_TEMP/not-built")"
+              exit 1
+            fi
             gh workflow run build-frontend.yml -R "$GITHUB_REPOSITORY" --ref version-16
           fi
       - name: Report to the fleet tracker (via the hub)
@@ -96,6 +105,7 @@ jobs:
           summary=""
           if [ "${{ job.status }}" != "success" ]; then
             summary="version-15 no longer merges by itself into version-16. From a clone of ${{ github.repository }}: python3 neoffice-ci/scripts/carry_to_16.py --repo <clone> --open <dir>, settle the files, then --close <dir> --push."
+            if [ -f "$RUNNER_TEMP/not-built" ]; then summary="version-15 is merged into version-16, but $(cat "$RUNNER_TEMP/not-built")."; fi
             if [ -f "$RUNNER_TEMP/carry.log" ]; then summary="$summary"$'\n'"$(head -c 1000 "$RUNNER_TEMP/carry.log")"; fi
           fi
           resp=$(curl -sS --max-time 20 -X POST \

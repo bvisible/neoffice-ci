@@ -263,12 +263,16 @@ class TestWhatIsLeftToAPerson(CarryCase):
         self.assertEqual(self.on_16("app/engine.py"), "major = 17\n")
 
 
+BUILD = "name: build-frontend\non:\n  workflow_dispatch:\n  push:\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
+GUARD = "    if: ${{ github.actor != 'github-actions[bot]' }}\n"
+
+
 class TestTheFrontEndOf16IsBuilt(CarryCase):
     """The step of carry-to-16.yml that asks for a build, run as it is written, with a `gh` that only notes the call."""
 
     def setUp(self):
         super().setUp()
-        self.commit("version-16", "its build", {".github/workflows/build-frontend.yml": "name: build-frontend\n"})
+        self.commit("version-16", "its build", {".github/workflows/build-frontend.yml": BUILD})
         step = WORKFLOW.read_text(encoding="utf-8").split("- name: Build the front end of version-16", 1)[1]
         self.step = textwrap.dedent(step.split("run: |\n", 1)[1].split("      - name:", 1)[0])
         self.calls = self.root / "calls"
@@ -281,9 +285,9 @@ class TestTheFrontEndOf16IsBuilt(CarryCase):
         self.calls.unlink(missing_ok=True)
         before = self.git("rev-parse", "origin/version-16").strip()
         self.commit("version-16", f"carried: {path}", {path: "changed\n"})
-        env = dict(os.environ, BEFORE=before, GITHUB_REPOSITORY="bvisible/app",
+        env = dict(os.environ, BEFORE=before, GITHUB_REPOSITORY="bvisible/app", RUNNER_TEMP=str(self.root),
             PATH=f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}")
-        subprocess.run(["bash", "-e", "-c", self.step], cwd=self.repo, env=env, check=True, capture_output=True)
+        self.ran = subprocess.run(["bash", "-e", "-c", self.step], cwd=self.repo, env=env, capture_output=True, text=True)
         return self.calls.read_text() if self.calls.exists() else ""
 
     def test_a_source_of_the_page_asks_for_a_build(self):
@@ -305,6 +309,36 @@ class TestTheFrontEndOf16IsBuilt(CarryCase):
                 "commera/plugin_events.py", "commera/public/commera/assets/index-a1b2c3d4.js"):
             with self.subTest(path=path):
                 self.assertEqual(self.asked(path), "")
+                self.assertEqual(self.ran.returncode, 0, self.ran.stderr)
+
+    def test_a_build_the_robot_cannot_start_on_16_is_said_instead_of_skipped(self):
+        # A run asked for by the carry has the robot for actor: the guard of a workflow answers « skipped », which looks fine, and
+        # a workflow without `workflow_dispatch` is refused. version-16 keeps its own `.github/`: a fix on version-15 is not enough.
+        for build in (BUILD.replace("    runs-on", GUARD + "    runs-on"), BUILD.replace("  workflow_dispatch:\n", "")):
+            with self.subTest(build=build):
+                self.commit("version-16", "a build it cannot start", {".github/workflows/build-frontend.yml": build})
+                self.assertEqual(self.asked(f"frontend/src/{len(build)}.vue"), "")
+                self.assertNotEqual(self.ran.returncode, 0)
+                self.assertIn("build-frontend.yml of version-16", (self.root / "not-built").read_text())
+                self.assertEqual(self.asked(f"app/{len(build)}.py"), "")
+                self.assertEqual(self.ran.returncode, 0, "nothing of the page changed: nothing to say")
+
+    def test_a_guard_that_lets_an_asked_build_through_is_fine(self):
+        let_through = GUARD.replace("github.actor", "github.event_name == 'workflow_dispatch' || github.actor")
+        build = BUILD.replace("    runs-on", let_through + "    runs-on")
+        self.commit("version-16", "a guard on pushes only", {".github/workflows/build-frontend.yml": build})
+        self.assertIn("workflow run build-frontend.yml", self.asked("frontend/src/a.vue"))
+
+    def test_two_equal_branches_share_their_build(self):
+        # version-16 went forward to version-15 as it is: what version-15 compiled came with it
+        self.commit("version-15", "a build it cannot start", {".github/workflows/build-frontend.yml": GUARD})
+        before = self.git("rev-parse", "origin/version-16").strip()
+        self.git("push", "-q", "--force", "origin", "origin/version-15:refs/heads/version-16")
+        self.git("fetch", "-q", "origin")
+        env = dict(os.environ, BEFORE=before, GITHUB_REPOSITORY="bvisible/app", RUNNER_TEMP=str(self.root),
+            PATH=f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}")
+        ran = subprocess.run(["bash", "-e", "-c", self.step], cwd=self.repo, env=env, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
 
 
 if __name__ == "__main__":
