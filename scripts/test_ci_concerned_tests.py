@@ -178,6 +178,26 @@ class SinceWhen(unittest.TestCase):
         github = self.github([self.run_of(2, "failure")], {2: [self.job(7, "success", "failure")]}, {7: "not ok 1 - x\n"})
         self.assertEqual(concerned.last_verdict(github, "o/r", "w.yml", "main"), ("sha2", []))
 
+    def pytest_beside(self, played, log):
+        """The run of an app whose `pytest` step is red, after the tests of the frappe runner."""
+        job = self.job(7, played)
+        job["steps"].insert(1, {"name": f"{concerned.PYTEST} (blocking)", "conclusion": "failure"})
+        return self.github([self.run_of(1, "success"), self.run_of(2, "failure")], {2: [job]}, {7: log})
+
+    def test_a_pytest_cut_at_its_ceiling_is_no_verdict(self):
+        """nora, 24.12: cut at 900 s, half played. The next push judged one file, and nobody the eleven of the cut run."""
+        cut = "................ [ 50%]\n::error title=pytest ceiling::pytest shop/tests stopped at its ceiling of 900 s (exit 124)\n"
+        for played, before in (("success", ""), ("failure", "FAIL: test_x (shop.tests.test_cart.T.test_x)\n")):
+            with self.subTest(played=played):
+                github = self.pytest_beside(played, before + cut)
+                self.assertEqual(concerned.last_verdict(github, "o/r", "w.yml", "main"), ("sha1", []))
+
+    def test_the_red_tests_of_pytest_are_given_to_the_next_run(self):
+        # the script of the step is in the log too, and it writes the same sentence with a variable in it
+        log = 'msg="stopped at its ceiling of ${ceiling} s"\nFAILED ../apps/shop/shop/tests/test_cart.py::test_y - AssertionError\n'
+        github = self.pytest_beside("success", log)
+        self.assertEqual(concerned.last_verdict(github, "o/r", "w.yml", "main"), ("sha2", ["shop/tests/test_cart.py"]))
+
     def test_a_guard_that_stays_red_beside_green_tests_does_not_take_the_verdict_away(self):
         github = self.github([self.run_of(1, "success"), self.run_of(2, "failure")], {2: [self.job(7, "success")]})
         self.assertEqual(concerned.last_verdict(github, "o/r", "w.yml", "main"), ("sha2", []))
@@ -218,6 +238,8 @@ class TheStepsItReadsAreThoseOfTheWorkflow(unittest.TestCase):
     def test_both_test_jobs_carry_them(self):
         text = (HERE.parent / ".github" / "workflows" / "frappe-app-ci.yml").read_text(encoding="utf-8")
         self.assertEqual(text.count(f"      - name: {concerned.PLAYED}\n"), 2)
+        self.assertEqual(text.count(f"      - name: {concerned.PYTEST} ("), 2)
+        self.assertEqual(len(re.findall(r"stopped at its ceiling of \$\{ceiling\} s", text)), 2)
         self.assertEqual(text.count(f"      - name: {concerned.CHOSEN}\n"), 1)
         self.assertEqual(len(re.findall(rf"(?m)^    name: {re.escape(concerned.TESTS_JOB)} \(", text)), 2)
         self.assertEqual(len(re.findall(rf"(?m)^    name: .*{re.escape(concerned.LIGHT_JOB)} \(", text)), 1)

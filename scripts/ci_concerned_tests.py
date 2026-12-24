@@ -13,7 +13,7 @@ The whole suite plays each night, by hand, and before a wave.
 Since when: the commit of the last run of the same workflow that gave a verdict, green or red. One run plays, one waits,
 and a waiting one gives way to a newer push, so what a replaced run would have judged is in the range of the next one: no
 push is lost. The test files that were red at that verdict are played again, whatever changed: a red stays red until it
-is mended. A run cut by its machine names no failing test and is no verdict.
+is mended. A run cut by its machine names no failing test and is no verdict, nor is one whose pytest its ceiling stopped.
 
 Which tests: it reads text and syntax trees, never imports the app. A test file is picked for a reason printed with it:
 
@@ -73,6 +73,9 @@ MUST = 50
 HISTORY = "120 days ago"
 # The steps of the jobs `tests` and `tests-mini` that say a run gave its verdict.
 PLAYED = "Run the tests this change concerns"
+PYTEST = "Pytest"
+# What that step writes when its ceiling stopped the suite: with the tests it never reached, the run judged nothing.
+CUT = re.compile(r"stopped at its ceiling of \d")
 CHOSEN = "Which tests does this change concern?"
 TESTS_JOB = "build + tests"
 LIGHT_JOB = "light check"
@@ -451,10 +454,12 @@ def last_verdict(github, repo: str, workflow: str, branch: str) -> tuple[str, li
             steps = {step["name"]: step.get("conclusion") for step in job.get("steps") or []}
             if steps.get(PLAYED) not in ("success", "failure"):
                 continue
-            if steps[PLAYED] == "success":  # what is red is the JavaScript, or a guard beside the tests
+            pytest = [conclusion for name, conclusion in steps.items() if name.startswith(PYTEST)]
+            if steps[PLAYED] == "success" and "failure" not in pytest:  # red: the JavaScript, or a guard beside the tests
                 return run["head_sha"], []
-            red = sorted(red_files(github.raw(f"{base}/jobs/{job['id']}/logs")))
-            if red:
+            log = github.raw(f"{base}/jobs/{job['id']}/logs")
+            red = sorted(red_files(log))
+            if red and not CUT.search(log):
                 return run["head_sha"], red
     return "", []
 
