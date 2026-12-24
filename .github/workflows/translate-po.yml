@@ -40,6 +40,11 @@
 #       uses: bvisible/neoffice-ci/.github/workflows/translate-po.yml@main
 #       with: { app: swisspost_barcode }
 #       secrets: inherit
+#
+# An app whose branch version-16 has screens that version-15 has not (the CRM's home page) calls it a second time, from a
+# workflow file of its own on version-15, later in the night than the carry (carry-to-16.yml, 01:40 UTC), so that what
+# version-15 got is already there and only the rest is asked:
+#       with: { app: crm, app_ref: version-16, frappe_major: fleet-16, python-version: "3.14", node_version: "24" }
 on:
   workflow_call:
     inputs:
@@ -66,6 +71,24 @@ on:
         required: false
         type: string
         default: "22"
+      app_ref:
+        description: "Branch of the app whose catalogues are filled, and where the translations are pushed back"
+        required: false
+        type: string
+        default: "version-15"
+      frappe_major:
+        description: >-
+          Another Frappe major for the bench, as in frappe-app-ci.yml. Empty (the default): our Frappe fork at version-15.
+          "fleet-16": every fork at its version-16; the caller also passes `app_ref: version-16`, `python-version: "3.14"`
+          and `node_version: "24"` (scripts/ci_frappe_target.sh stops the run at once if it does not).
+        required: false
+        type: string
+        default: ""
+      skip_build:
+        description: "Get the app without building its front end: no string is read from a build"
+        required: false
+        type: boolean
+        default: false
     secrets:
       FLEET_READ_TOKEN:
         description: "Read token for PRIVATE bvisible dependency repos. Callers pass `secrets: inherit`."
@@ -90,7 +113,7 @@ jobs:
       - name: Clone app
         uses: actions/checkout@v4
         with:
-          ref: version-15
+          ref: ${{ inputs.app_ref }}
           # persist-credentials (default true) leaves the GITHUB_TOKEN in git
           # config so the final push authenticates.
 
@@ -108,14 +131,23 @@ jobs:
       - name: Install the Claude CLI (Haiku, billed to the subscription)
         run: npm install -g @anthropic-ai/claude-code
 
-      - name: Init bench (bvisible/frappe version-15 — no site, no DB needed)
+      - name: Init bench (our Frappe fork — no site, no DB needed)
         run: |
+          FRAPPE_PATH=https://github.com/bvisible/frappe
+          FRAPPE_BRANCH=version-15
+          if [ -n "${{ inputs.frappe_major }}" ]; then
+            curl -sfL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/ci_frappe_target.sh" \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_frappe_target.sh
+            # shellcheck source=/dev/null
+            . "$RUNNER_TEMP/ci_frappe_target.sh"
+            ci_frappe_target "${{ inputs.frappe_major }}" "${{ inputs.python-version }}" "${{ inputs.node_version }}" false || exit 1
+          fi
           # A job killed before its last step leaves its bench in the runner's HOME on our CI machine: start clean.
           rm -rf ~/frappe-bench
           pip install frappe-bench
           bench init --skip-redis-config-generation --skip-assets \
-            --frappe-path https://github.com/bvisible/frappe \
-            --frappe-branch version-15 \
+            --frappe-path "$FRAPPE_PATH" \
+            --frappe-branch "$FRAPPE_BRANCH" \
             --python "$(which python)" ~/frappe-bench
           # setuptools<81 keeps pkg_resources (frappe's Dropbox integration
           # imports it at install time); 81 removed it. Same pin as the fleet.
@@ -133,6 +165,13 @@ jobs:
           IFS=',' read -ra DEPS <<< "${{ inputs.install_apps }}"
           for dep in "${DEPS[@]}"; do
             dep="$(echo "$dep" | xargs)"; [ -z "$dep" ] && continue
+            if [ -n "${{ inputs.frappe_major }}" ]; then
+              # shellcheck source=/dev/null
+              . "$RUNNER_TEMP/ci_frappe_target.sh"
+              src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep" "$AUTH") || exit 1
+              bench get-app "$dep" "${src% *}" --branch "${src#* }"
+              continue
+            fi
             bench get-app "$dep" "${AUTH}bvisible/${dep//_/-}" --branch version-15 \
               || bench get-app "$dep" "${AUTH}bvisible/${dep}" --branch version-15
           done
@@ -142,7 +181,7 @@ jobs:
       - name: Get the app + its requirements (source must import for pot extraction)
         working-directory: ${{ env.BENCH }}
         run: |
-          bench get-app ${{ inputs.app }} "$GITHUB_WORKSPACE"
+          bench get-app ${{ inputs.skip_build && '--skip-assets' || '' }} ${{ inputs.app }} "$GITHUB_WORKSPACE"
           bench setup requirements --dev
 
       - name: Extract source strings and merge into the PO files
@@ -283,7 +322,7 @@ jobs:
           N=$(git diff --cached --numstat | wc -l)
           git commit -m "chore(i18n): auto-translate new strings with Haiku [skip ci]" \
                      -m "Filled empty msgstr in ${N} locale file(s). Human translations untouched; placeholders verified. Generated by translate-po.yml."
-          git push origin HEAD:version-15
+          git push origin "HEAD:${{ inputs.app_ref }}"
 
       # On our CI machine the runner's HOME outlives the job. The bench left there (2 to 3 GB per app and per night)
       # filled the machine's disk on 2026-11-12, the robot's first night there, and the test suites running at the same
