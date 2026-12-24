@@ -1622,6 +1622,9 @@ jobs:
     steps:
       - name: Take a place on the CI machine (four heavy suites at most at once)
         timeout-minutes: 305
+        env:
+          # A run of minutes does not wait behind the suites of hours (ci-slot says how many may pass).
+          CI_SLOT_SHORT: ${{ inputs.concerned_only && '1' || '' }}
         run: |
           ci-slot acquire
           echo "BENCH=$HOME/frappe-bench" >> "$GITHUB_ENV"

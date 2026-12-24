@@ -51,6 +51,10 @@ class ConcernedOnly(unittest.TestCase):
         self.assertNotIn("env.BENCH", self.sides["tests"])
         self.assertNotIn("/home/runner/", self.sides["tests-mini"])
 
+    def test_on_our_machine_it_asks_for_a_place_as_a_short_job(self):
+        place = step(self.sides["tests-mini"], "Take a place on the CI machine (four heavy suites at most at once)")
+        self.assertIn("CI_SLOT_SHORT: ${{ inputs.concerned_only && '1' || '' }}", place)
+
     def test_the_token_is_never_on_a_command_line(self):
         chosen = step(self.gate, "Which tests does this change concern?")
         self.assertNotIn("x-access-token:$", chosen)
