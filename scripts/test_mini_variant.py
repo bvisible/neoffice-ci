@@ -71,7 +71,7 @@ def jobs_and_runners(path):
 
 class EveryJobOfAPrivateRepositoryCanRunOnOurMachine(unittest.TestCase):
     def test_every_job_follows_the_variable(self):
-        for name in ("frappe-app-ci.yml", "translate-po.yml"):
+        for name in ("frappe-app-ci.yml", "translate-po.yml", "start-night.yml"):
             for job, runs_on in jobs_and_runners(WORKFLOWS / name):
                 if (name, job) in STAYS_ON_GITHUB or job == "tests-mini":
                     continue

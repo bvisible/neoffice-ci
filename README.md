@@ -167,6 +167,10 @@ jobs:
 
 Its green never stands for the suite's: it reports in its own lane, and the hub keeps no green commit of a lane.
 
+The night of a repository whose suite no longer plays on a push is started by our CI machine, through `start-night.yml`: the
+machine sends a `repository_dispatch`, and the repository starts its `tests.yml`, then its `tests-16.yml`, with its own token
+(the caller to copy is in the head of the file). A repository without that caller keeps a `schedule:`.
+
 ## A targeted fix (`hotfix-overlay.yml`)
 
 One fix, already on the deploy branch and tried, laid on the base an instance already runs, with no wave: the commits are
