@@ -378,6 +378,11 @@ class TestBoundsAndLastResort(Logs):
         self.assertIn("OK (skipped=2)", out)
         self.assertTrue(out.endswith("the runner was killed"), out)
 
+    def test_a_run_red_before_its_tests_does_not_quote_the_end_of_a_green_suite(self):
+        out = self.summary(UNITTEST_GREEN)
+        self.assertIn("OK (skipped=2)", out)
+        self.assertNotIn("Aucun test en échec", out)
+
     def test_no_log_gives_nothing_and_a_missing_one_is_skipped(self):
         missing = os.path.join(self.dir.name, "absent.log")
         self.assertEqual(ci_test_summary.summarize([missing]), "")
@@ -390,6 +395,41 @@ class TestBoundsAndLastResort(Logs):
         self.assertIn("- FAIL test_orders.TestOrders.test_the_total", out)
         self.assertNotIn("\x1b", out)
         self.assertNotIn("\r", out)
+
+
+class TestTheGuardsBeforeTheTests(Logs):
+    """neoffice-activity, 24.12: its issue said « lire le run » and quoted a green suite; the guard had named the test."""
+
+    REFUSED = (
+        "::warning file=shop/tests/test_a.py,line=3::a slow import\n"
+        "::error file=shop/tests/test_free.py,line=12::TestFree.test_a_week: Quotation as Administrator, no real user plays this act\n"
+        "::error file=shop/tests/test_free.py,line=19::TestFree.test_a_week: Quotation as Administrator, no real user plays this act\n"
+        "::error file=shop/tests/test_free.py,line=31,title=roles::TestFree.test_a_day: 50%25 of it as Administrator\n"
+    )
+
+    def guards(self, text, *others):
+        return ci_test_summary.summarize([*others, self.log("guard-output.log", text)])
+
+    def test_what_a_guard_refused_is_said_once_with_its_file(self):
+        out = self.guards(self.REFUSED, self.log("js.log", UNITTEST_GREEN))
+        self.assertTrue(out.startswith("Contrôles du code : 2 refus\n"), out)
+        self.assertEqual(out.count("test_free.py — TestFree.test_a_week: Quotation as Administrator"), 1)
+        self.assertIn("test_free.py — TestFree.test_a_day: 50% of it as Administrator", out)
+        self.assertNotIn("a slow import", out)
+        self.assertIn("OK (skipped=2)", out)
+
+    def test_the_reason_at_the_end_of_a_long_refusal_is_kept(self):
+        name = "TestFreeTimes.test_" + "a_long_name_" * 9
+        out = self.guards(f"::error file=a/test_free.py,line=1::{name}: Quotation as Administrator, nobody plays it\n")
+        self.assertIn("nobody plays it", out)
+
+    def test_guards_that_refuse_nothing_are_not_named(self):
+        green = "test hygiene: ok\n::warning file=a.py,line=1::a slow import\n"
+        self.assertEqual(self.guards(green), "")
+        self.assertNotIn("Contrôles", self.guards(green, self.log("a.log", UNITTEST_LOG)))
+
+    def test_the_same_line_in_the_log_of_a_suite_is_not_a_refusal(self):
+        self.assertNotIn("Contrôles", self.summary(self.REFUSED + UNITTEST_LOG))
 
 
 class TestCommandLine(Logs):

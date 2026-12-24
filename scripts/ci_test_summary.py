@@ -13,13 +13,15 @@ tests, deduplicated, with short names:
   - unittest, as `bench run-tests` prints it (`FAIL: test_x (pkg.module.Class.test_x)`, `Ran N tests`,
     `FAILED (failures=…)`) and as `bench run-parallel-tests` prints it (` FAIL  test_x (…)`, `<…TestResult run=…>`);
   - pytest (`FAILED path::test - …`, `3 failed, 120 passed in 4.56s`);
+  - the guards that read the code before any test (`GUARD_LOG`: their `::error file=…::message` lines, ours);
   - `node --test`, TAP (Node 22 without a terminal: `not ok 18 - name`, `# fail 3`) and spec (`✖ failing tests:`,
     `ℹ fail 3`, the default from Node 23).
 
 Only names and counts are copied: never a traceback, an error message, a subtest's parameters or a pytest id's
 parameters (they hold values). An error's exception class is kept (`DoesNotExistError`), a plain assertion's is not.
 When no failing test is found in any log (the suite was killed, a format this does not know), the end of the log is
-printed after the verdicts, as before: the last resort, not the rule.
+printed after the verdicts, as before: the last resort, not the rule. A log whose suite is green is never quoted: the
+run failed elsewhere, and the verdict says enough.
 
   ci_test_summary.py [--limit N] LOG [LOG ...]
 
@@ -37,6 +39,7 @@ from collections import OrderedDict
 
 DEFAULT_LIMIT = 1400
 NAME_LIMIT = 140
+GUARD_LIMIT = 300  # a guard's sentence ends on its reason
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -70,12 +73,17 @@ _CLASS_NAME = re.compile(r"[A-Z]\w*")
 
 ASSERTION = "AssertionError"
 
+# Where frappe-app-ci.yml writes what the static guards say. Read in that file alone: a test may print such a line.
+GUARD_LOG = "guard-output.log"
+_GUARD_ERROR = re.compile(r"^::error(?P<where> .*?)?::(?P<what>.+)$")
+
 
 class Section:
     """One suite found in a log: its verdict line and its failing tests, in the order they were printed."""
 
     def __init__(self, title: str):
         self.title = title
+        self.name_limit = NAME_LIMIT
         self.verdict = ""
         self.green = False
         self.failures: OrderedDict[tuple[str, str], dict] = OrderedDict()
@@ -92,7 +100,7 @@ class Section:
     def lines(self) -> list[str]:
         out = []
         for (kind, name), entry in self.failures.items():
-            line = f"- {kind} {_short(name)}"
+            line = f"- {kind} {_short(name, self.name_limit)}"
             if entry["subtests"]:
                 n = entry["subtests"]
                 line += f" ({n} sous-test{'s' if n > 1 else ''})"
@@ -105,10 +113,10 @@ class Section:
         return f"{self.title} : {self.verdict}" if self.verdict else f"{self.title} :"
 
 
-def _short(name: str) -> str:
+def _short(name: str, limit: int = NAME_LIMIT) -> str:
     name = " ".join(name.split())
-    if len(name) > NAME_LIMIT:
-        name = name[: NAME_LIMIT - 1].rstrip() + "…"
+    if len(name) > limit:
+        name = name[: limit - 1].rstrip() + "…"
     return name
 
 
@@ -129,6 +137,23 @@ def read_lines(path: str) -> list[str] | None:
         return None
     text = _ANSI.sub("", data.decode("utf-8", "replace"))
     return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def parse_guards(lines: list[str]) -> Section | None:
+    """What a static guard refused, one line for each thing said, whatever the number of places it is said of."""
+    section = Section("Contrôles du code")
+    section.name_limit = GUARD_LIMIT
+    for line in lines:
+        m = _GUARD_ERROR.match(line)
+        if not m:
+            continue
+        file = re.search(r"[ ,]file=([^,]+)", m.group("where") or "")
+        what = m.group("what").replace("%0A", " ").replace("%0D", " ").replace("%25", "%")
+        section.add("REFUS", f"{os.path.basename(file.group(1))} — {what}" if file else what)
+    if not section.failures:
+        return None
+    section.verdict = f"{len(section.failures)} refus"
+    return section
 
 
 # ---------------------------------------------------------------------------------------------------------- unittest
@@ -336,19 +361,21 @@ def _more(count: int) -> str:
 
 
 def summarize(paths: list[str], limit: int = DEFAULT_LIMIT) -> str:
-    logs = [lines for lines in (read_lines(p) for p in paths) if lines is not None]
-    if not logs:
-        return ""
-
+    guards = [lines for lines in (read_lines(p) for p in paths if os.path.basename(p) == GUARD_LOG) if lines is not None]
+    logs = [lines for lines in (read_lines(p) for p in paths if os.path.basename(p) != GUARD_LOG) if lines is not None]
     per_log = [[s for s in (parse(lines) for parse in (parse_unittest, parse_pytest, parse_node)) if s] for lines in logs]
-    sections = [s for found in per_log for s in found]
+    sections = [s for s in map(parse_guards, guards) if s] + [s for found in per_log for s in found]
+    if not logs and not sections:
+        return ""
     headers = [s.header() for s in sections]
     failing = sum(len(s.failures) for s in sections)
 
     if not failing:
         # The last resort: the verdicts that were found, then the end of the log of the first suite that is not
-        # green (a suite killed mid-run has no verdict at all), else of the first log.
-        source = next((lines for lines, found in zip(logs, per_log) if not any(s.green for s in found)), logs[0])
+        # green (a suite killed mid-run has no verdict at all). All green: the verdicts alone.
+        source = next((lines for lines, found in zip(logs, per_log) if not any(s.green for s in found)), None)
+        if source is None:
+            return "\n".join(headers)[:limit]
         out = headers + ["Aucun test en échec reconnu dans le journal ; sa fin :"]
         out.append(_tail(source, limit - sum(len(x) + 1 for x in out)))
         return "\n".join(x for x in out if x)[:limit]

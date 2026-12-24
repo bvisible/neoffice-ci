@@ -848,7 +848,8 @@ jobs:
         run: |
           if curl -sfL -o /tmp/check_test_hygiene.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_test_hygiene.py; then
-            python3 /tmp/check_test_hygiene.py --root .
+            set -o pipefail  # the report names what a guard refuses, from this log
+            python3 /tmp/check_test_hygiene.py --root . | tee -a "$RUNNER_TEMP/guard-output.log"
           else
             echo "::warning::the test hygiene check could not be fetched: skipped"
           fi
@@ -872,7 +873,8 @@ jobs:
           fi
           if curl -sfL -o /tmp/check_test_roles.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_test_roles.py; then
-            python3 /tmp/check_test_roles.py --root . --base "$BASE"
+            set -o pipefail
+            python3 /tmp/check_test_roles.py --root . --base "$BASE" | tee -a "$RUNNER_TEMP/guard-output.log"
           else
             echo "::warning::the role check could not be fetched: skipped"
           fi
@@ -1554,15 +1556,19 @@ jobs:
             # fetched or fails, the end of the log as before.
             # No server log means the server tests never ran (init, dependencies, install or build failed): that
             # sentence comes first, whatever the JavaScript suite, which still runs, says after it.
+            # A guard that reads the code alone, before anything is installed, is named by the script from its own log.
             before=""
             if [ ! -f "$RUNNER_TEMP/test-output.log" ]; then
               before="Échec AVANT les tests (init/dépendances/install/build) — lire le run."
+              if grep -qs '^::error' "$RUNNER_TEMP/guard-output.log"; then
+                before="Échec AVANT les tests serveur : un contrôle du code refuse la poussée."
+              fi
             fi
             logs=("$RUNNER_TEMP/test-output.log")
             if [ "${{ inputs.pytest_blocking }}" = "true" ]; then
               logs+=("$RUNNER_TEMP/pytest-output.log")
             fi
-            logs+=("$RUNNER_TEMP/js-test-output.log")
+            logs+=("$RUNNER_TEMP/js-test-output.log" "$RUNNER_TEMP/guard-output.log")
             first_log=""
             for f in "${logs[@]}"; do
               if [ -z "$first_log" ] && [ -f "$f" ]; then first_log="$f"; fi
@@ -1653,7 +1659,8 @@ jobs:
         run: |
           if curl -sfL -o /tmp/check_test_hygiene.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_test_hygiene.py; then
-            python3 /tmp/check_test_hygiene.py --root .
+            set -o pipefail  # the report names what a guard refuses, from this log
+            python3 /tmp/check_test_hygiene.py --root . | tee -a "$RUNNER_TEMP/guard-output.log"
           else
             echo "::warning::the test hygiene check could not be fetched: skipped"
           fi
@@ -1671,7 +1678,8 @@ jobs:
           fi
           if curl -sfL -o /tmp/check_test_roles.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_test_roles.py; then
-            python3 /tmp/check_test_roles.py --root . --base "$BASE"
+            set -o pipefail
+            python3 /tmp/check_test_roles.py --root . --base "$BASE" | tee -a "$RUNNER_TEMP/guard-output.log"
           else
             echo "::warning::the role check could not be fetched: skipped"
           fi
@@ -2223,15 +2231,19 @@ jobs:
             # fetched or fails, the end of the log as before.
             # No server log means the server tests never ran (init, dependencies, install or build failed): that
             # sentence comes first, whatever the JavaScript suite, which still runs, says after it.
+            # A guard that reads the code alone, before anything is installed, is named by the script from its own log.
             before=""
             if [ ! -f "$RUNNER_TEMP/test-output.log" ]; then
               before="Échec AVANT les tests (init/dépendances/install/build) — lire le run."
+              if grep -qs '^::error' "$RUNNER_TEMP/guard-output.log"; then
+                before="Échec AVANT les tests serveur : un contrôle du code refuse la poussée."
+              fi
             fi
             logs=("$RUNNER_TEMP/test-output.log")
             if [ "${{ inputs.pytest_blocking }}" = "true" ]; then
               logs+=("$RUNNER_TEMP/pytest-output.log")
             fi
-            logs+=("$RUNNER_TEMP/js-test-output.log")
+            logs+=("$RUNNER_TEMP/js-test-output.log" "$RUNNER_TEMP/guard-output.log")
             first_log=""
             for f in "${logs[@]}"; do
               if [ -z "$first_log" ] && [ -f "$f" ]; then first_log="$f"; fi
