@@ -66,7 +66,7 @@ class ConcernedOnly(unittest.TestCase):
                 self.assertNotRegex(block, r"(?:BASE|BEFORE): \$\{\{ github\.event")
 
     def test_the_count_that_stops_nothing_waits_for_the_night(self):
-        self.assertIn("if: ${{ !inputs.concerned_only }}", job(self.text, "semgrep-report").split("steps:")[0])
+        self.assertIn("if: ${{ inputs.guards && !inputs.concerned_only }}", job(self.text, "semgrep-report").split("steps:")[0])
 
     def test_the_token_is_never_on_a_command_line(self):
         chosen = step(self.gate, "Which tests does this change concern?")
