@@ -61,6 +61,11 @@ _PY_FAIL = re.compile(r"^(FAILED|ERROR) (\S+?)(?: - (.*))?\s*$")
 _PY_TOTAL = re.compile(r"^=*\s*((?:\d+ [a-z]+(?: [a-z]+)?(?:, )?)+) in [\d.]+s(?: \([\d:.]+\))?\s*=*\s*$")
 _PY_EXC = re.compile(r"^(?:[A-Za-z_]\w*\.)*([A-Z]\w*(?:Error|Exception|Exit|Interrupt|Warning|Failure|Timeout))(?::|$)")
 
+# What the pytest step and its plugin (ci_pytest_ceiling.py) write of a suite stopped at its ceiling. The first may follow
+# the dots of a suite that had to be killed.
+_PY_CEILING = re.compile(r"pytest \S+ stopped at its ceiling of (\d+) s\b")
+_PY_PLAYING = re.compile(r"^it was playing (\S+), for (\d+) s$")
+
 _TAP_NOT_OK = re.compile(r"^(\s*)not ok \d+ - (.*?)\s*$")
 _TAP_DIRECTIVE = re.compile(r"\s+#\s*(?:SKIP|TODO)\b.*$", re.IGNORECASE)
 _TAP_COUNT = re.compile(r"^# (tests|suites|pass|fail|cancelled|skipped|todo) (\d+)\s*$")
@@ -222,8 +227,20 @@ def parse_unittest(lines: list[str]) -> Section | None:
 def parse_pytest(lines: list[str]) -> Section | None:
     section = Section("pytest")
     found = False
-    totals = []
+    totals, cut = [], []
     for line in lines:
+        playing = _PY_PLAYING.match(line.strip())
+        if playing:
+            # the count that comes with it is not a verdict: the suite never reached the rest
+            section.add("COUPÉ PENDANT", os.path.basename(playing.group(1)), "")
+            cut.append(f"{playing.group(2)} s dans ce seul test")
+            found = True
+            continue
+        ceiling = _PY_CEILING.search(line)
+        if ceiling:
+            cut.insert(0, f"coupé à son plafond de {ceiling.group(1)} s")
+            found = True
+            continue
         m = _PY_FAIL.match(line)
         if m and ("::" in m.group(2) or m.group(2).endswith(".py")):
             kind = "FAIL" if m.group(1) == "FAILED" else "ERROR"
@@ -242,8 +259,8 @@ def parse_pytest(lines: list[str]) -> Section | None:
             found = True
     if not found:
         return None
-    section.verdict = " | ".join(totals[-3:])
-    section.green = bool(totals) and not section.failures and all(
+    section.verdict = " | ".join([", dont ".join(cut)] * bool(cut) + totals[-3:])
+    section.green = bool(totals) and not cut and not section.failures and all(
         "failed" not in t and "error" not in t for t in totals
     )
     return section

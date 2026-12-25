@@ -329,6 +329,21 @@ class TestPytest(Logs):
         )
 
 
+    def test_a_suite_stopped_at_its_ceiling_is_no_green_and_names_the_test_it_was_playing(self):
+        """Interrupted, pytest writes « 478 passed »: read alone, a suite that judged nothing would look green."""
+        stopped = "pytest shop/tests stopped at its ceiling of 2700 s (exit 124), not on a failing test: read which"
+        log = "....\nit was playing ../apps/shop/shop/tests/test_cart.py::test_wait, for 1312 s\n478 passed in 2700.12s\n"
+        self.assertEqual(
+            self.summary(log + stopped).splitlines(),
+            [
+                "pytest : coupé à son plafond de 2700 s, dont 1312 s dans ce seul test | 478 passed",
+                "- COUPÉ PENDANT test_cart.py::test_wait",
+            ],
+        )
+        killed = self.summary("....s..." + stopped)  # it did not answer the interruption: dots, and nothing else
+        self.assertTrue(killed.startswith("pytest : coupé à son plafond de 2700 s\n"), killed)
+
+
 class TestBoundsAndLastResort(Logs):
     def test_many_failures_keep_the_verdict_and_count_the_ones_left_out(self):
         blocks = "".join(
