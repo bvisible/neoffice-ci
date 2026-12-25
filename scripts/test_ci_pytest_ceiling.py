@@ -5,7 +5,6 @@ import os
 import pathlib
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -32,8 +31,6 @@ def test_slow(who):
 
 
 def test_that_hangs():
-    print("hanging", flush=True)
-    open("hanging", "w").close()
     time.sleep(60)
 """
 
@@ -48,16 +45,8 @@ class AStoppedSuiteSaysWhereItWas(unittest.TestCase):
         (self.home / "test_suite.py").write_text(SUITE)
         words = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "ci_pytest_ceiling", "test_suite.py"]
         env = {**os.environ, "PYTHONPATH": str(HERE)}
-        with subprocess.Popen(words, cwd=self.home, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
-            for _ in range(200):
-                if (self.home / "hanging").exists():
-                    break
-                try:
-                    run.wait(0.1)
-                except subprocess.TimeoutExpired:
-                    pass
-            run.send_signal(signal.SIGINT)
-            said = run.communicate(timeout=30)[0]
+        env["CI_PYTEST_CEILING"] = "3"
+        said = subprocess.run(words, cwd=self.home, env=env, capture_output=True, text=True, timeout=30).stdout
         self.assertRegex(said, r"(?m)^it was playing test_suite\.py::test_that_hangs, for \d+ s$")
         self.assertRegex(said, r"(?m)^among the slowest: 0\.\d s test_suite\.py::test_slow$")
         self.assertNotIn("Somebody", said)
@@ -106,7 +95,7 @@ class AStoppedSuiteSaysWhereItWas(unittest.TestCase):
                 )
                 self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
                 log = (self.home / "temp/pytest-output.log").read_text()
-                self.assertRegex(log, r"stopped at its ceiling of 5 s")
+                self.assertRegex(log, r"stopped at its ceiling of 5 s \(exit 2\)")
                 self.assertRegex(log, r"it was playing \S*test_suite\.py::test_that_hangs, for \d+ s")
 
 

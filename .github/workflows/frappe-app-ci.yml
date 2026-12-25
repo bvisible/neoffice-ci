@@ -1491,12 +1491,12 @@ jobs:
             fi
             echo "==== pytest $p"
             # The exit code of `timeout` is kept apart: 124 means the ceiling stopped the suite, not a failing test
-            # (neoffice-maintenance#3941: "10085 passed" in 958 s, and a red job that sent the reader to the code). It is
-            # stopped by an interruption, so that it still writes its red tests and where it was; killed a minute later (137).
+            # (neoffice-maintenance#3941: "10085 passed" in 958 s, and a red job that sent the reader to the code). The plugin
+            # interrupts the suite at its ceiling (pytest exits with 2), so that it still writes its red tests and where it was.
             began=$SECONDS
-            { PYTHONPATH="$RUNNER_TEMP" timeout -s INT -k 60 "$ceiling" ../env/bin/python -m pytest "${targets[@]}" "${plugin[@]}" -q -p no:cacheprovider --tb=short; echo $? > "$RUNNER_TEMP/pytest-rc"; } 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || true
+            { PYTHONPATH="$RUNNER_TEMP" CI_PYTEST_CEILING="$ceiling" timeout $((ceiling + 60)) ../env/bin/python -m pytest "${targets[@]}" "${plugin[@]}" -q -p no:cacheprovider --tb=short; echo $? > "$RUNNER_TEMP/pytest-rc"; } 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || true
             prc=$(cat "$RUNNER_TEMP/pytest-rc" 2>/dev/null || echo 1)
-            if [ "$prc" = 124 ] || { [ "$prc" = 137 ] && [ $((SECONDS - began)) -ge "$ceiling" ]; }; then
+            if [ "$prc" = 124 ] || { [ "$prc" = 2 ] && [ $((SECONDS - began)) -ge "$ceiling" ]; }; then
               msg="pytest $p stopped at its ceiling of ${ceiling} s (exit $prc), not on a failing test: read which test it was playing, or raise pytest_timeout_seconds in the app's tests.yml"
               echo "::error title=pytest ceiling::$msg"
               echo "$msg" >> "$RUNNER_TEMP/pytest-output.log"
@@ -2189,12 +2189,12 @@ jobs:
             fi
             echo "==== pytest $p"
             # The exit code of `timeout` is kept apart: 124 means the ceiling stopped the suite, not a failing test
-            # (neoffice-maintenance#3941: "10085 passed" in 958 s, and a red job that sent the reader to the code). It is
-            # stopped by an interruption, so that it still writes its red tests and where it was; killed a minute later (137).
+            # (neoffice-maintenance#3941: "10085 passed" in 958 s, and a red job that sent the reader to the code). The plugin
+            # interrupts the suite at its ceiling (pytest exits with 2), so that it still writes its red tests and where it was.
             began=$SECONDS
-            { PYTHONPATH="$RUNNER_TEMP" timeout -s INT -k 60 "$ceiling" ../env/bin/python -m pytest "${targets[@]}" "${plugin[@]}" -q -p no:cacheprovider --tb=short; echo $? > "$RUNNER_TEMP/pytest-rc"; } 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || true
+            { PYTHONPATH="$RUNNER_TEMP" CI_PYTEST_CEILING="$ceiling" timeout $((ceiling + 60)) ../env/bin/python -m pytest "${targets[@]}" "${plugin[@]}" -q -p no:cacheprovider --tb=short; echo $? > "$RUNNER_TEMP/pytest-rc"; } 2>&1 | tee -a "$RUNNER_TEMP/pytest-output.log" | tail -80 || true
             prc=$(cat "$RUNNER_TEMP/pytest-rc" 2>/dev/null || echo 1)
-            if [ "$prc" = 124 ] || { [ "$prc" = 137 ] && [ $((SECONDS - began)) -ge "$ceiling" ]; }; then
+            if [ "$prc" = 124 ] || { [ "$prc" = 2 ] && [ $((SECONDS - began)) -ge "$ceiling" ]; }; then
               msg="pytest $p stopped at its ceiling of ${ceiling} s (exit $prc), not on a failing test: read which test it was playing, or raise pytest_timeout_seconds in the app's tests.yml"
               echo "::error title=pytest ceiling::$msg"
               echo "$msg" >> "$RUNNER_TEMP/pytest-output.log"
