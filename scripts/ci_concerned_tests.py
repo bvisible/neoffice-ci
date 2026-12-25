@@ -26,6 +26,9 @@ Which tests: it reads text and syntax trees, never imports the app. A test file 
   * it often changes in the same commit as the changed file;
   * it shares rare words with the changed lines.
 
+A file that a conftest names in `collect_ignore` is no test and is never picked, unless it holds a TestCase: pytest skips it in
+a folder, and plays it when it is given by name.
+
 They are ranked and taken until `--budget` tests that need a site are reached (a test that only reads files counts for a
 tenth); the surest reasons go on up to twice the budget. Replayed on past red runs of three apps (24.12.2026): 23 runs out
 of 25 would have gone red, with 68 of the 88 tests that had newly failed among the picked ones. What it leaves is for the
@@ -175,6 +178,25 @@ def names_at(source: str, ranges: list[tuple[int, int]]) -> set[str]:
     return {n for n in found if n not in COMMON and len(n) > 3}
 
 
+def kept_out_of_pytest(text: dict[str, str]) -> set[str]:
+    """The files under a path that a conftest writes in its `collect_ignore`."""
+    out: list[str] = []
+    for conftest in (f for f in text if os.path.basename(f) == "conftest.py"):
+        try:
+            body = ast.parse(text[conftest]).body
+        except SyntaxError:
+            continue
+        for node in body:
+            if not (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "collect_ignore" for t in node.targets)):
+                continue
+            try:
+                names = [name for name in ast.literal_eval(node.value) if isinstance(name, str)]
+            except (ValueError, TypeError):  # a list built by code
+                continue
+            out += [os.path.normpath(os.path.join(os.path.dirname(conftest), name)) for name in names]
+    return {f for f in text if any(f == path or f.startswith(path + "/") for path in out)}
+
+
 class App:
     """The files of the app, read once."""
 
@@ -184,8 +206,10 @@ class App:
         # A file the change deleted is still what a test imports, and that test breaks first.
         gone = [f for f in changed if f.startswith(app + "/")]
         self.modules = {self.module_of(f): f for f in (*self.files, *gone) if f.endswith(".py")}
-        self.tests = [f for f in self.files if is_test(f)]
         self.text = {f: self.read(f) for f in self.files if f.endswith(".py")}
+        kept_out = kept_out_of_pytest(self.text)
+        # The runner of the bench collects the classes of unittest and reads no conftest: such a file is still a test.
+        self.tests = [f for f in self.files if is_test(f) and (f not in kept_out or "TestCase" in self.text[f])]
         self.words = {f: set(WORD.findall(t)) for f, t in self.text.items()}
         self.count = {t: max(1, len(DEFINED.findall(self.text[t]))) for t in self.tests}
         self.weight = {t: n if SITE.search(self.text[t]) else n * LIGHT for t, n in self.count.items()}

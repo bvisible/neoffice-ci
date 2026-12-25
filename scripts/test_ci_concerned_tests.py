@@ -234,6 +234,49 @@ class SinceWhen(unittest.TestCase):
         self.assertEqual(concerned.pick(app, ranked, 1), ["shop/tests/test_unrelated.py"])
 
 
+class WhatPytestIsNeverGiven(unittest.TestCase):
+    """pytest reads `collect_ignore` when it walks through a folder, not for a file it is given by name: two scripts of an app
+    were picked, could not pass, and as the red of each verdict they were played again by every run (25.12.2026)."""
+
+    SCRIPT = "from shop.price import net_price\n\n\ndef test_prices(results):\n    net_price(1)\n"
+    CHANGE = {"shop/price.py": "def net_price(amount):\n    return amount * 2\n"}
+
+    def setUp(self):
+        self.repository = Repository()
+        self.addCleanup(self.repository.folder.cleanup)
+
+    def lay(self, conftest, **files):
+        self.repository.commit({"shop/tests/conftest.py": conftest, **{f"shop/tests/{name}": text for name, text in files.items()}})
+
+    def test_a_script_its_conftest_keeps_out_is_never_picked(self):
+        self.lay('import os\n\ncollect_ignore = [\n    "test_bench_script.py",\n    "old",\n]\n', **{"test_bench_script.py": self.SCRIPT})
+        self.repository.commit({"shop/tests/old/test_old.py": self.SCRIPT})
+        self.repository.commit({**self.CHANGE, "shop/tests/test_bench_script.py": self.SCRIPT + "\n\nX = 1\n"})
+        files = self.repository.picked("--base", "HEAD^^")["files"]
+        self.assertIn("shop/tests/test_price.py", files)
+        self.assertNotIn("shop/tests/test_bench_script.py", files)
+        self.assertNotIn("shop/tests/old/test_old.py", files, "a folder is kept out with what it holds")
+
+    def test_nor_when_it_was_red_at_the_last_verdict(self):
+        self.lay('collect_ignore = ["test_bench_script.py"]\n', **{"test_bench_script.py": self.SCRIPT})
+        app = concerned.App(self.repository.root, "shop")
+        red = ["shop/tests/test_bench_script.py", "shop/tests/test_unrelated.py"]
+        ranked = concerned.rank(app, [concerned.Change("README.md")], None, red)
+        self.assertEqual(concerned.pick(app, ranked, 1), ["shop/tests/test_unrelated.py"])
+
+    def test_one_the_runner_of_the_bench_plays_is_still_picked(self):
+        """The bench collects the classes of unittest and reads no conftest."""
+        text = "import unittest\nfrom shop.price import net_price\n\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        net_price(1)\n"
+        self.lay('collect_ignore = ["test_bench_class.py"]\n', **{"test_bench_class.py": text})
+        self.repository.commit(self.CHANGE)
+        self.assertIn("shop/tests/test_bench_class.py", self.repository.picked("--base", "HEAD^")["files"])
+
+    def test_a_list_built_by_code_is_not_read_and_stops_nothing(self):
+        self.lay('collect_ignore = [name for name in ("test_bench_script.py",)]\n', **{"test_bench_script.py": self.SCRIPT})
+        self.repository.commit(self.CHANGE)
+        self.assertIn("shop/tests/test_bench_script.py", self.repository.picked("--base", "HEAD^")["files"])
+
+
 class TheStepsItReadsAreThoseOfTheWorkflow(unittest.TestCase):
     def test_both_test_jobs_carry_them(self):
         text = (HERE.parent / ".github" / "workflows" / "frappe-app-ci.yml").read_text(encoding="utf-8")
