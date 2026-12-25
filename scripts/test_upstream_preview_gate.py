@@ -121,6 +121,22 @@ class TestTheInputReachesTheGate(unittest.TestCase):
         self.assertTrue("REPORT: ${{ inputs.report_to_tracker }}" in gate, "the gate does not read report_to_tracker")
         self.assertTrue("LANE: ${{ inputs.lane }}" in gate, "the gate does not read lane")
 
+    def event(self, name, night=None):
+        """The gate's EVENT, by the expression of the workflow, for a run that came by `name`."""
+        text = WORKFLOW.read_text(encoding="utf-8")
+        gate = re.search(r"(?ms)^  gate:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n)", text).group(1)
+        said = re.search(r"(?m)^          EVENT: \$\{\{ (.*) \}\}$", gate).group(1)
+        for theirs, ours in (("github.event.inputs.night", "night"), ("github.event_name", "name")):
+            said = said.replace(theirs, ours)
+        return eval(said.replace("&&", "and").replace("||", "or"), {"name": name, "night": night})
+
+    def test_the_night_our_machine_asks_for_is_judged_as_a_schedule(self):
+        """Asked for by a dispatch, it always ran: the smaller apps would have played every night with nothing new."""
+        self.assertEqual(self.event("workflow_dispatch", "true"), "schedule")
+        self.assertEqual(self.event("workflow_dispatch", "false"), "workflow_dispatch")
+        for name in ("workflow_dispatch", "push", "pull_request", "schedule"):
+            self.assertEqual(self.event(name), name)
+
 
 if __name__ == "__main__":
     unittest.main()

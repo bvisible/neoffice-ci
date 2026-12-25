@@ -605,7 +605,9 @@ jobs:
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
-          EVENT: ${{ github.event_name }}
+          # The night our own machine asks for (start-night.yml) is a schedule, whatever door it came by: with nothing new since
+          # the last green run it is skipped, as GitHub's own schedule was.
+          EVENT: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.night == 'true' && 'schedule' || github.event_name }}
           UPSTREAM: ${{ inputs.upstream_preview }}
           FRAPPE_MAJOR: ${{ inputs.frappe_major }}
           REPORT: ${{ inputs.report_to_tracker }}
