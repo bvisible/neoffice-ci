@@ -185,6 +185,14 @@ on:
         required: false
         type: number
         default: 450
+      guards:
+        description: >-
+          Play the guards of the code (client names, web methods, windows, microphones, word lists, scan writers, site
+          keys, semgrep). They read the push, not the module under test: a workflow that calls this file several times on
+          one commit leaves them to one call and says `guards: false` in the others.
+        required: false
+        type: boolean
+        default: true
     secrets:
       CI_REPORT_SECRET:
         required: true
@@ -215,7 +223,7 @@ jobs:
     # is for, and a guard that fought it there would be turned off everywhere.
     # Measured the hard way on 2026-09-10: the first run of this job failed on
     # neoffice_theme, which is private and legitimately full of client names.
-    if: ${{ !cancelled() && !github.event.repository.private }}
+    if: ${{ inputs.guards && !cancelled() && !github.event.repository.private }}
     runs-on: ubuntu-latest
     # Ten minutes, not three: a full-history checkout of a large repository alone can take
     # most of three (a webshop pull request was cancelled at the limit, #720).
@@ -261,7 +269,7 @@ jobs:
   # turned the run red while its suite was green.
   french-spaces:
     needs: gate
-    if: ${{ !cancelled() && !github.event.repository.fork }}
+    if: ${{ inputs.guards && !cancelled() && !github.event.repository.fork }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: French typography of the translations (${{ inputs.app }})
@@ -317,7 +325,7 @@ jobs:
   # that rule can move into the app's own pre-commit set. See neoffice-maintenance#329.
   semgrep-report:
     # Three to four minutes for a count that stops nothing: the run of the night prints it, not each push.
-    if: ${{ !inputs.concerned_only }}
+    if: ${{ inputs.guards && !inputs.concerned_only }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: semgrep report (${{ inputs.app }})
@@ -362,7 +370,7 @@ jobs:
   # See scripts/check_whitelist_permissions.py.
   whitelist-permissions:
     needs: gate
-    if: ${{ !cancelled() }}
+    if: ${{ inputs.guards && !cancelled() }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: a new web method asks for a right (${{ inputs.app }})
@@ -398,7 +406,7 @@ jobs:
   # See scripts/check_dialogs.py.
   dialogs:
     needs: gate
-    if: ${{ !cancelled() }}
+    if: ${{ inputs.guards && !cancelled() }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: a new window follows the desk's model (${{ inputs.app }})
@@ -434,7 +442,7 @@ jobs:
   # See scripts/check_mics.py.
   mics:
     needs: gate
-    if: ${{ !cancelled() }}
+    if: ${{ inputs.guards && !cancelled() }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: a new microphone is the one microphone (${{ inputs.app }})
@@ -470,6 +478,7 @@ jobs:
   # a change ships switched on everywhere once its tests pass and a measure shows it does at least as well as before.
   # See scripts/check_word_lists.py.
   decision-paths:
+    if: ${{ inputs.guards }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: no list of words decides in the assistant's place (${{ inputs.app }})
@@ -500,6 +509,7 @@ jobs:
   # that froze it. A job of its own: a refused writer says nothing about the tests. A guard that cannot be fetched does
   # not block. See scripts/check_scan_writers.py.
   scan-writers:
+    if: ${{ inputs.guards }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: every writer of a scan is declared (${{ inputs.app }})
@@ -534,6 +544,7 @@ jobs:
   # is to be removed. A job of its own: a refused key says nothing about the tests. A guard that cannot be fetched
   # does not block. See scripts/check_site_keys.py.
   site-keys:
+    if: ${{ inputs.guards }}
     runs-on: ${{ vars.CI_RUNNER == 'neoffice-mini' && fromJSON('["self-hosted","linux","arm64","neoffice-mini"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     name: no site key switches a feature (${{ inputs.app }})
