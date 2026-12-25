@@ -15,8 +15,9 @@ Five kinds of files are settled here, because the answer is always the same; eve
 - `.github/`: version-16 keeps its own. Its workflows run on another bench (and the token of a workflow may not write them).
 - a front end that the CI builds and commits: version-16 keeps its own, built from its own sources (`build-frontend.yml`). The
   one a release of the cockpit commits with its pin is such a build too; the pin itself is carried.
-- `*.pot`: version-16 keeps its own, it is generated from its own sources. One that only repeats an older one of version-15 is
-  no template of its own: it follows version-15's, as nothing makes it again on version-16.
+- `*.pot`: version-16 keeps its own, it is generated from its own sources, with the strings version-15 added since: their code is
+  carried too. One that only repeats an older one of version-15 is no template of its own: it follows version-15's, as nothing
+  makes it again on version-16.
 - `*.po`: each entry on its own; a translation version-15 changed wins, everything version-16 has besides stays.
 - `*.json`: each key on its own, lists of fields by their name. A key that both sides changed is left to a person, and so is a
   file version-16 dropped and version-15 changed: its definition may live in another app there.
@@ -109,6 +110,13 @@ def merge_po(base, old, new):
         seen.add(key)
     blocks += [block for key, (_value, block) in changed.items() if key not in seen]
     return "\n\n".join(blocks) + "\n"
+
+
+def merge_pot(base, old, new):
+    """The template of version-16, with the strings version-15 added since ``base``; the text of version-16 when it added none."""
+    known = {key for text in (base, new) for key, _value, _block in po_blocks(text) if key}
+    added = {key: block for key, _value, block in po_blocks(old) if key and key[1] and key not in known}
+    return "\n\n".join([new.rstrip("\n"), *added.values()]) + "\n" if added else new
 
 
 def identity(items):
@@ -285,10 +293,15 @@ class Carry:
         writes = {}
         own = {path for path in self.built_files()}
         copied = self.copied_templates()
+        merge_base = self.git("merge-base", self.old, self.new)
         changed = self.git("diff", "--name-only", "--no-renames", "-z", self.new, tree, raw=True).decode().split("\0")
         for path in {name for name in changed if name} | set(conflicts) | copied:
             if path.startswith(".github/") or path.endswith(".pot") or path in own:
                 writes[path] = self.git.blob(self.old if path in copied else self.new, path)
+                if path.endswith(".pot") and path not in copied:
+                    texts = [self.git.blob(tree_ish, path)[1] for tree_ish in (merge_base, self.old, self.new)]
+                    if None not in texts:
+                        writes[path] = (writes[path][0], merge_pot(*(text.decode() for text in texts)).encode())
                 if path in conflicts:
                     self.settled.append(path)
                     del conflicts[path]

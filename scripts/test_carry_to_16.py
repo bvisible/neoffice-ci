@@ -137,6 +137,31 @@ class TestWhatIsCarried(CarryCase):
         self.assertEqual(code, 0, said)
         self.assertEqual(self.on_16("app/main.pot"), "a\nb\n")
 
+    def test_a_template_with_strings_of_its_own_still_receives_the_ones_version_15_adds(self):
+        """Nothing makes the template again on version-16 (commera, 25.12.2026): once a string of version-16 stood in it, every
+        new string of version-15 was carried in the code and left out of the template, and the suite of version-16 was red."""
+        first = 'msgid "Bill"\nmsgstr ""\n'
+        self.commit("version-15", "a template", {"app/main.pot": first})
+        self.commit("version-16", "a template", {"app/main.pot": first})
+        self.assertEqual(self.run_tool("--push")[0], 0)
+        own = first + '\nmsgid "Only in 16"\nmsgstr ""\n'
+        self.git("checkout", "-q", "version-16")
+        self.git("pull", "-q", "--ff-only", "origin", "version-16")
+        self.commit("version-16", "a string of its own", {"app/main.pot": own})
+        self.commit("version-15", "feat: a page", {"app/main.pot": '#: app/a.py\nmsgid "New"\nmsgstr ""\n\n' + first})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.on_16("app/main.pot"), own + '\n#: app/a.py\nmsgid "New"\nmsgstr ""\n')
+        # what version-16 took out of its template since does not come back with the next string
+        self.git("checkout", "-q", "version-16")
+        self.git("pull", "-q", "--ff-only", "origin", "version-16")
+        self.commit("version-16", "made again", {"app/main.pot": own})
+        self.commit("version-15", "feat: another", {"app/a.py": "one = 1\n\n\n\ntwo = 4\n",
+            "app/main.pot": '#: app/a.py\nmsgid "New"\nmsgstr ""\n\n' + first + '\nmsgid "Newer"\nmsgstr ""\n'})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.on_16("app/main.pot"), own + '\nmsgid "Newer"\nmsgstr ""\n')
+
     def test_a_first_template_is_carried_and_one_that_version_16_dropped_stays_out(self):
         self.commit("version-16", "no template", {"app/main.pot": None})
         self.commit("version-15", "feat: a page", {"app/main.pot": "a\nb\n", "app/part/main.pot": "c\n"})
