@@ -17,7 +17,9 @@ The rules, each named by the id that a message, the inventory and an exception u
                   `size` that is not small, large, extra-large or full (`"medium"`, `"xl"`) is refused too; `"full"`, the
                   screen less its gutter, belongs to a work surface (readme §6.18, 23.11.2026) and is refused without
                   `work_surface` (the field that scrolls) beside it. Frappe widens by
-                  itself a dialog whose section holds two Column Breaks: that one is not refused.
+                  itself a dialog whose section holds two Column Breaks: that one is not refused. Nor is a drawer
+                  (`placement: "side"`, 27.11.2026) or a panel (`placement: "panel"`): the model gives each its width,
+                  and a drawer declares a size only to be the wide one (`"extra-large"`, a table of lines).
   vague-verb      The ink action says what it does: `primary_action_label` is never « OK », « Valider », « Submit »,
                   « Confirm », « Confirmer », « Oui », « Yes », « Non », « No » (any case, bare or in `__()`), except
                   « OK » on a message (a dialog with no field a person types into, HTML and Heading only, or none). A
@@ -94,6 +96,7 @@ RULES = DIALOG_RULES + LINE_RULES
 MARKER = "marker"  # the id of a marker refused for itself
 SIZES = {"small", "large", "extra-large", "full"}
 FORM_SIZES = {"large", "extra-large", "full"}
+OWN_WIDTH_PLACEMENTS = {"side", "panel"}  # docked at the right, at a width of the model: a form needs no size there
 SHORT_ENTRY = 4  # M, 560 px: a short entry, 1 to 4 fields
 NOT_VALUES = {"HTML", "Button", "Section Break", "Column Break", "Tab Break", "Heading", "Fold"}
 VAGUE = {"ok", "valider", "submit", "confirm", "confirmer", "oui", "yes", "non", "no"}
@@ -675,7 +678,7 @@ class Source:
                     what = 'size "full" is the screen of a work surface: declare work_surface too (the field that scrolls)'
                     refuse("size-missing", offset, what)
         undeclared = window.size in (None, "")
-        if fields.values > SHORT_ENTRY:
+        if fields.values > SHORT_ENTRY and not self.has_its_own_width(options):
             count = f"{fields.values}" if fields.read else f"at least {fields.values}"
             declare = 'declare size: "large" (L, 800 px: a form) or "extra-large" (XL)'
             if undeclared and not (window.spread and window.size is None) and fields.columns < 2:
@@ -722,6 +725,13 @@ class Source:
             if what:
                 refuse("vague-verb", opening, what, frozenset({self.line_of(opening)}))
         return found
+
+    def has_its_own_width(self, options: dict) -> bool:
+        """A drawer or a panel, whichever way its placement is written: by a condition, a doubt never refuses."""
+        if "placement" not in options:
+            return False
+        start, end, _offset = options["placement"]
+        return bool(OWN_WIDTH_PLACEMENTS & set(self.literals_in(start, end)))
 
     def labelled_later(self, window: Window) -> bool:
         """The window's action is named after it is built: `set_primary_action(...)` or `get_primary_btn().text(...)`,

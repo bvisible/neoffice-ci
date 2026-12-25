@@ -109,6 +109,18 @@ class TheSize(unittest.TestCase):
         self.assertEqual([f.rule for f in refused], ["size-missing"])
         self.assertIn('"small"', refused[0].what)
 
+    def test_a_drawer_and_a_panel_need_no_size(self):
+        # the model gives them a width a form fits in: bvisible/neoffice-maintenance#3899
+        for placement in ('"side"', "'side'", '"panel"', 'wide ? "side" : ""'):
+            self.assertEqual(rules(dialog(f"placement: {placement},\nfields: [{FIVE_FIELDS}],\n")), [], placement)
+        for placement in ('"top"', '""'):
+            refused = rules(dialog(f"placement: {placement},\nfields: [{FIVE_FIELDS}],\n"))
+            self.assertEqual(refused, ["size-missing"], placement)
+
+    def test_a_drawer_still_names_its_action_and_no_size_of_its_own(self):
+        text = dialog(f'placement: "side",\nsize: "xl",\nfields: [{FIVE_FIELDS}],\nprimary_action() {{}},\n')
+        self.assertEqual(sorted(rules(text)), ["size-missing", "vague-verb"])
+
     def test_a_size_by_a_condition_is_read_for_its_values(self):
         self.assertEqual(rules(dialog(f'size: wide ? "extra-large" : "large",\nfields: [{FIVE_FIELDS}],\n')), [])
         self.assertEqual(rules(dialog('size: wide ? "xl" : "large",\nfields: [],\n')), ["size-missing"])
