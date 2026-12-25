@@ -60,7 +60,7 @@ jobs:
             ""|0000000000000000000000000000000000000000) echo "no base to compare with: skipped"; exit 0 ;;
           esac
           git cat-file -e "$BASE^{commit}" 2>/dev/null || { echo "the base is gone: skipped"; exit 0; }
-          if curl -sfL -o /tmp/check_test_roles.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_test_roles.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_test_roles.py; then
             python3 /tmp/check_test_roles.py --root . --base "$BASE"
           else
@@ -86,7 +86,7 @@ jobs:
             ""|0000000000000000000000000000000000000000) echo "no base to compare with: skipped"; exit 0 ;;
           esac
           git cat-file -e "$BASE^{commit}" 2>/dev/null || { echo "the base is gone: skipped"; exit 0; }
-          if curl -sfL -o /tmp/check_whitelist_permissions.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_whitelist_permissions.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_whitelist_permissions.py; then
             python3 /tmp/check_whitelist_permissions.py --root . --base "$BASE"
           else
@@ -111,7 +111,7 @@ jobs:
           ref: ${{ github.sha }}
       - name: Judge the contracts of the manifest
         run: |
-          if curl -sfL -o /tmp/fork_contracts.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/fork_contracts.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/fork_contracts.py; then
             python3 /tmp/fork_contracts.py --root .
           else
@@ -128,7 +128,7 @@ jobs:
           git cat-file -e "$BASE^{commit}" 2>/dev/null || { echo "the base is gone: skipped"; exit 0; }
           merges=$(git rev-list --merges "$BASE..$HEAD_SHA" | head -5)
           [ -n "$merges" ] || { echo "no merge commit in this push"; exit 0; }
-          if ! curl -sfL -o /tmp/upstream_radar.py \
+          if ! curl -sfL --retry 5 --retry-delay 5 -o /tmp/upstream_radar.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/upstream_radar.py; then
             echo "::warning::the radar could not be fetched: skipped"
             exit 0
@@ -159,8 +159,8 @@ jobs:
       - name: Fetch the tooling (bvisible/neoffice-ci, public)
         run: |
           mkdir -p /tmp/fm
-          curl -fsSL https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/fork_markers.py -o /tmp/fm/fork_markers.py
-          curl -fsSL https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/fork_markers_prompt.md -o /tmp/fm/prompt.md
+          curl -fsSL --retry 5 --retry-delay 5 https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/fork_markers.py -o /tmp/fm/fork_markers.py
+          curl -fsSL --retry 5 --retry-delay 5 https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/fork_markers_prompt.md -o /tmp/fm/prompt.md
 
       - name: Resolve the range
         id: range

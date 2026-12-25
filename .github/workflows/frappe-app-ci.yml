@@ -231,7 +231,7 @@ jobs:
 
       - name: Fetch the guard
         run: |
-          curl -sfL -o /tmp/check_client_names.py \
+          curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_client_names.py \
             https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_client_names.py
 
       - name: Does this change name a client?
@@ -305,7 +305,7 @@ jobs:
 
       - name: Does the preview still run the same thing as tests.yml?
         run: |
-          curl -sfL -o /tmp/mirror_check.py \
+          curl -sfL --retry 5 --retry-delay 5 -o /tmp/mirror_check.py \
             https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/mirror_check.py
           python3 /tmp/mirror_check.py
 
@@ -383,7 +383,7 @@ jobs:
             echo "::warning::the base $BASE could not be fetched: the permission check is skipped"
             exit 0
           fi
-          if curl -sfL -o /tmp/check_whitelist_permissions.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_whitelist_permissions.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_whitelist_permissions.py; then
             python3 /tmp/check_whitelist_permissions.py --root . --base "$BASE"
           else
@@ -419,7 +419,7 @@ jobs:
             echo "::warning::the base $BASE could not be fetched: the window check is skipped"
             exit 0
           fi
-          if curl -sfL -o /tmp/check_dialogs.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_dialogs.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_dialogs.py; then
             python3 /tmp/check_dialogs.py --root . --base "$BASE"
           else
@@ -454,7 +454,7 @@ jobs:
             echo "::warning::the base $BASE could not be fetched: the microphone check is skipped"
             exit 0
           fi
-          if curl -sfL -o /tmp/check_mics.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_mics.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_mics.py; then
             python3 /tmp/check_mics.py --root . --base "$BASE"
           else
@@ -484,7 +484,7 @@ jobs:
             echo "no .decision-paths.json in this repository: nothing is watched"
             exit 0
           fi
-          if curl -sfL -o /tmp/check_word_lists.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_word_lists.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_word_lists.py; then
             python3 /tmp/check_word_lists.py --root .
           else
@@ -518,7 +518,7 @@ jobs:
           if [ "$(git rev-parse --is-shallow-repository)" = true ] && ! git fetch -q --unshallow origin; then
             echo "::warning::the history could not be fetched: the applied patches are not compared with it"
           fi
-          if curl -sfL -o /tmp/check_scan_writers.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_scan_writers.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_scan_writers.py; then
             python3 /tmp/check_scan_writers.py --root .
           else
@@ -548,7 +548,7 @@ jobs:
             echo "no .site-keys.json in this repository: nothing is watched"
             exit 0
           fi
-          if curl -sfL -o /tmp/check_site_keys.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_site_keys.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_site_keys.py; then
             python3 /tmp/check_site_keys.py --root .
           else
@@ -848,7 +848,7 @@ jobs:
         # for the rest of the run (a warning: some apps still carry it on attributes that fail nothing yet). Both cost
         # a red Tests run on 02.10; see scripts/check_test_hygiene.py. A guard that cannot be fetched must not block.
         run: |
-          if curl -sfL -o /tmp/check_test_hygiene.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_test_hygiene.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_test_hygiene.py; then
             set -o pipefail  # the report names what a guard refuses, from this log
             python3 /tmp/check_test_hygiene.py --root . | tee -a "$RUNNER_TEMP/guard-output.log"
@@ -873,7 +873,7 @@ jobs:
             echo "::warning::the base $BASE could not be fetched: the role check is skipped"
             exit 0
           fi
-          if curl -sfL -o /tmp/check_test_roles.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_test_roles.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_test_roles.py; then
             set -o pipefail
             python3 /tmp/check_test_roles.py --root . --base "$BASE" | tee -a "$RUNNER_TEMP/guard-output.log"
@@ -1142,7 +1142,7 @@ jobs:
         # Two apps of the bench that define the same DocType: the last one read wins at each migrate. A type that changed hands
         # must not come back in the app it left. See scripts/check_one_app_per_type.py. A guard that cannot be fetched must not block.
         run: |
-          if curl -sfL -o /tmp/check_one_app_per_type.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_one_app_per_type.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_one_app_per_type.py; then
             python3 /tmp/check_one_app_per_type.py ~/frappe-bench/apps --app ${{ inputs.app }} \
               || { [ $? -eq 2 ] && echo "::warning::the folder of the app was not found, the check judged nothing"; }
@@ -1674,7 +1674,7 @@ jobs:
 
       - name: Test modules that break the run for everyone (static, seconds)
         run: |
-          if curl -sfL -o /tmp/check_test_hygiene.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_test_hygiene.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_test_hygiene.py; then
             set -o pipefail  # the report names what a guard refuses, from this log
             python3 /tmp/check_test_hygiene.py --root . | tee -a "$RUNNER_TEMP/guard-output.log"
@@ -1693,7 +1693,7 @@ jobs:
             echo "::warning::the base $BASE could not be fetched: the role check is skipped"
             exit 0
           fi
-          if curl -sfL -o /tmp/check_test_roles.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_test_roles.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_test_roles.py; then
             set -o pipefail
             python3 /tmp/check_test_roles.py --root . --base "$BASE" | tee -a "$RUNNER_TEMP/guard-output.log"
@@ -1896,7 +1896,7 @@ jobs:
         # Two apps of the bench that define the same DocType: the last one read wins at each migrate. A type that changed hands
         # must not come back in the app it left. See scripts/check_one_app_per_type.py. A guard that cannot be fetched must not block.
         run: |
-          if curl -sfL -o /tmp/check_one_app_per_type.py \
+          if curl -sfL --retry 5 --retry-delay 5 -o /tmp/check_one_app_per_type.py \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_one_app_per_type.py; then
             python3 /tmp/check_one_app_per_type.py ~/frappe-bench/apps --app ${{ inputs.app }} \
               || { [ $? -eq 2 ] && echo "::warning::the folder of the app was not found, the check judged nothing"; }

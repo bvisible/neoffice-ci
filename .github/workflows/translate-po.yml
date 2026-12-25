@@ -195,7 +195,7 @@ jobs:
           # that must stay as it is goes in the app's locale/keep_empty.txt. The tool writes only the POT.
           FIXTURE="apps/$APP/$APP/fixtures/workspace.json"
           if [ -f "$FIXTURE" ]; then
-            curl -fsSL -o "$RUNNER_TEMP/add_fixture_workspaces_to_pot.py" \
+            curl -fsSL --retry 5 --retry-delay 5 -o "$RUNNER_TEMP/add_fixture_workspaces_to_pot.py" \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/add_fixture_workspaces_to_pot.py
             POT="apps/$APP/$APP/locale/main.pot"
             ~/frappe-bench/env/bin/python "$RUNNER_TEMP/add_fixture_workspaces_to_pot.py" "$APP" "$POT" "$POT"
@@ -216,7 +216,7 @@ jobs:
         # (neoffice-maintenance#866: 16 translations lost in one night).
         working-directory: ${{ env.BENCH }}
         run: |
-          curl -fsSL -o /tmp/keep_used_translations.py \
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/keep_used_translations.py \
             https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/keep_used_translations.py
           BENCH_APP="apps/${{ inputs.app }}"
           for loc in ${LOCALES//,/ }; do
@@ -231,10 +231,10 @@ jobs:
       - name: Translate the empty msgstr with Haiku
         working-directory: ${{ env.BENCH }}
         run: |
-          curl -fsSL -o /tmp/translate_po.py \
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/translate_po.py \
             https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/translate_po.py
           # the rule of French typography, imported by translate_po.py from the same folder
-          curl -fsSL -o /tmp/french_spaces.py \
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/french_spaces.py \
             https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/french_spaces.py
           APP_DIR="apps/${{ inputs.app }}"
           for loc in ${LOCALES//,/ }; do
@@ -256,7 +256,7 @@ jobs:
         # stop, or every night would stay red, and translate nothing, until somebody had repaired it.
         working-directory: ${{ env.BENCH }}
         run: |
-          curl -fsSL -o /tmp/check_po_shape.py \
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/check_po_shape.py \
             https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/check_po_shape.py
           BENCH_APP="apps/${{ inputs.app }}"
           STATUS=0
@@ -276,7 +276,7 @@ jobs:
         # translation the committed file already carried is a warning, a new or changed one stops the run.
         working-directory: ${{ env.BENCH }}
         run: |
-          curl -fsSL -o /tmp/french_spaces.py \
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/french_spaces.py \
             https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/french_spaces.py
           BENCH_APP="apps/${{ inputs.app }}"
           STATUS=0
@@ -312,7 +312,7 @@ jobs:
           git add '**/locale/*.po' 2>/dev/null || git add .
           # A PO whose only change is its header date (generate-pot-file restamps it every night) holds no
           # translation: left out, or every app got one empty commit a night (neoffice-maintenance#2179).
-          curl -fsSL -o /tmp/drop_header_only_po_changes.py \
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/drop_header_only_po_changes.py \
             https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/drop_header_only_po_changes.py
           python3 /tmp/drop_header_only_po_changes.py
           if git diff --cached --quiet; then
