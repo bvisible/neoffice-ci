@@ -1195,6 +1195,13 @@ jobs:
             bench --site test_site install-app "$dep"
           done
           bench --site test_site install-app ${{ inputs.app }}
+          # Who an account is to the company (User.user_identity) comes to an instance with the hub's configuration, which a
+          # site made here never meets. frappe's tests/roles.py lays the field where it is missing; done here, before the
+          # first test, because a column added in the middle of a test commits its scene (neoffice-maintenance#3993).
+          if grep -qs "^def give_the_site_the_desk_identities" apps/frappe/frappe/tests/roles.py; then
+            bench --site test_site execute frappe.tests.roles.give_the_site_the_desk_identities \
+              || echo "::warning::User.user_identity could not be laid on the test site"
+          fi
 
       - name: Serve exchange rates locally (the tests never wait for a rate provider)
         # erpnext.setup.utils.get_exchange_rate asks Currency Exchange Settings' provider (frankfurter)
@@ -1936,6 +1943,11 @@ jobs:
             bench --site test_site install-app "$dep"
           done
           bench --site test_site install-app ${{ inputs.app }}
+          # As in `tests`: the field that says who an account is to the company, before the first test.
+          if grep -qs "^def give_the_site_the_desk_identities" apps/frappe/frappe/tests/roles.py; then
+            bench --site test_site execute frappe.tests.roles.give_the_site_the_desk_identities \
+              || echo "::warning::User.user_identity could not be laid on the test site"
+          fi
 
       - name: Serve exchange rates locally (the tests never wait for a rate provider)
         # As in `tests`, on the place's own port instead of 8001.
