@@ -228,6 +228,8 @@ class TestTheCheckOfAPush(unittest.TestCase):
         hooks = (root / ".pre-commit-hooks.yaml").read_text(encoding="utf-8")
         self.assertIn("entry: scripts/french_spaces.py --base HEAD\n", hooks)
         self.assertTrue(os.access(root / "scripts/french_spaces.py", os.X_OK))
+        for line in hooks.splitlines():  # « : » inside a plain value makes the file unreadable, for every hook of it
+            self.assertEqual(line.count(": "), 0 if not line.strip() else 1, line)
 
     def test_old_damage_alone_does_not_fail_the_push(self):
         base = self.commit({"app/locale/fr.po": entry("Old ?", "Ancien ?"), "README.md": ""})
