@@ -7,6 +7,7 @@ translation that does not.
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -194,15 +195,13 @@ class TestTheCheckOfAPush(unittest.TestCase):
         self.git("commit", "-q", "-m", "x")
         return self.git("rev-parse", "HEAD")
 
-    def check(self, base):
+    def check(self, base, *files):
         out = io.StringIO()
         cwd = Path.cwd()
         try:
-            import os
-
             os.chdir(self.repo)
             with contextlib.redirect_stdout(out):
-                code = fs.main(["--base", base])
+                code = fs.main(["--base", base, *files])
         finally:
             os.chdir(cwd)
         return code, out.getvalue()
@@ -213,6 +212,22 @@ class TestTheCheckOfAPush(unittest.TestCase):
         code, out = self.check(base)
         self.assertEqual(code, 1, out)
         self.assertIn("New ?", out)
+
+    def test_before_the_commit_the_file_on_the_disk_is_judged_against_the_last_commit(self):
+        old = entry("Old ?", "Ancien ?")
+        self.commit({"app/locale/fr.po": old})
+        (self.repo / "app/locale/fr.po").write_text(HEADER + old + entry("New ?", "Nouveau ?"), encoding="utf-8")
+        self.assertEqual(self.check("HEAD")[0], 0)  # nothing committed yet: the way of the CI sees nothing
+        code, out = self.check("HEAD", "app/locale/fr.po")
+        self.assertEqual(code, 1, out)
+        self.assertIn("::error file=app/locale/fr.po,line=10::'New ?'", out)
+        self.assertNotIn("::error file=app/locale/fr.po,line=7", out)
+
+    def test_the_hook_runs_that_way(self):
+        root = Path(__file__).resolve().parents[1]
+        hooks = (root / ".pre-commit-hooks.yaml").read_text(encoding="utf-8")
+        self.assertIn("entry: scripts/french_spaces.py --base HEAD\n", hooks)
+        self.assertTrue(os.access(root / "scripts/french_spaces.py", os.X_OK))
 
     def test_old_damage_alone_does_not_fail_the_push(self):
         base = self.commit({"app/locale/fr.po": entry("Old ?", "Ancien ?"), "README.md": ""})

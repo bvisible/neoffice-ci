@@ -41,3 +41,9 @@
   entry: scripts/check_site_keys.py
   language: script
   files: (\.py$|(^|/)\.site-keys\.json$)
+- id: check-french-spaces
+  name: a new French translation has its non-breaking spaces
+  description: A new or changed French translation holds no plain space before « ? ! : ; » » or after « « », where the browser would cut the line.
+  entry: scripts/french_spaces.py --base HEAD
+  language: script
+  files: (^|/)locale/fr[^/]*\.po$

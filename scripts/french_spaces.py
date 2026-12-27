@@ -13,6 +13,7 @@ The translators write plain spaces; this file holds the rule once, for both uses
 
       french_spaces.py [--before COMMITTED.po] [--warn-only] FILE.po [FILE.po ...]
       french_spaces.py --base SHA [--ref HEAD] [--warn-only]      # the fr catalogues changed between SHA and HEAD
+      french_spaces.py --base HEAD FILE.po [FILE.po ...]          # before a commit: the files as they are on the disk
 
     Without --before every plain space fails (exit 1). With --before (file mode) or --base (the catalogues a push
     changed), only a translation the committed file did not already carry fails: old damage is named as a warning, so
@@ -181,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
     failed = 0
     checked = 0
     if args.base:
-        names = _git(
+        names = args.po or _git(
             "diff", "--name-only", "--diff-filter=AM", args.base, args.ref, "--", ":(glob)**/locale/fr*.po"
         ).split()
         for path in names:
@@ -191,7 +192,8 @@ def main(argv: list[str] | None = None) -> int:
                 old = _git("show", f"{args.base}:{path}").replace("\r\n", "\n")
             except subprocess.CalledProcessError:
                 old = ""  # a catalogue the push adds: all of it is new
-            failed += _report(path, _git("show", f"{args.ref}:{path}").replace("\r\n", "\n"), old, args.warn_only)
+            new = _read(path) if args.po else _git("show", f"{args.ref}:{path}").replace("\r\n", "\n")
+            failed += _report(path, new, old, args.warn_only)
             checked += 1
     else:
         committed = _read(args.before) if args.before and os.path.exists(args.before) else None

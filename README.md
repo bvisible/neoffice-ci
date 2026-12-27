@@ -128,7 +128,15 @@ French sets a non-breaking space (U+00A0) there, or the browser cuts the line at
 line alone (`scripts/french_spaces.py`; #3680). On a push or a pull request only the translations it adds or changes are
 judged, against the catalogue as it was (old damage is a warning), and a fork of an upstream app is not judged. The nightly
 translator (`scripts/translate_po.py`) typesets what it writes with the same rule, and its workflow runs the same check
-before the commit. `french_spaces.py FILE.po` and `french_spaces.py --base SHA` run it by hand.
+before the commit. `french_spaces.py FILE.po` and `french_spaces.py --base SHA` run it by hand. The CI says it after the
+push, when the commit is made; at commit time, in `.pre-commit-config.yaml`:
+
+```yaml
+  - repo: https://github.com/bvisible/neoffice-ci
+    rev: <commit>
+    hooks:
+      - id: check-french-spaces
+```
 
 A red run's report names what failed: `scripts/ci_test_summary.py` reads the logs of the server suite, of the
 blocking pytest pass and of `node --test`, and the hub posts on the repository's `[CI]` issue each suite's verdict
