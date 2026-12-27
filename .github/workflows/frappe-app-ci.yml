@@ -56,6 +56,11 @@ on:
         required: false
         type: string
         default: ""
+      pytest_site:
+        description: "Open the test site before the pytest pass reads a file, as bench run-tests does: for an app whose pytest files call frappe and that has no conftest.py to do it. Off by default: a suite that lays a fake frappe must not find the real one."
+        required: false
+        type: boolean
+        default: false
       pytest_timeout_seconds:
         description: "Ceiling of each pytest path, in seconds. 900 fits most apps; a suite that runs longer asks for more (nora: 690 to 960 s, stopped at 900 with 0 failure on 2026-12-07, neoffice-maintenance#3941). The step names a stop on this ceiling."
         required: false
@@ -1501,6 +1506,12 @@ jobs:
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_pytest_ceiling.py; then
             plugin=(-p ci_pytest_ceiling)
           fi
+          # opens the site as `bench run-tests` does (scripts/ci_pytest_site.py): without it the pass would be red for that alone
+          if ${{ inputs.pytest_site }}; then
+            curl -sfL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/ci_pytest_site.py" \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_pytest_site.py
+            plugin+=(-p ci_pytest_site)
+          fi
           rc=0
           ceiling=${{ inputs.pytest_timeout_seconds }}
           for p in ${{ inputs.pytest_paths }}; do
@@ -2203,6 +2214,12 @@ jobs:
           if curl -sfL --retry 2 --max-time 20 -o "$RUNNER_TEMP/ci_pytest_ceiling.py" \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_pytest_ceiling.py; then
             plugin=(-p ci_pytest_ceiling)
+          fi
+          # opens the site as `bench run-tests` does (scripts/ci_pytest_site.py): without it the pass would be red for that alone
+          if ${{ inputs.pytest_site }}; then
+            curl -sfL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/ci_pytest_site.py" \
+              https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_pytest_site.py
+            plugin+=(-p ci_pytest_site)
           fi
           rc=0
           ceiling=${{ inputs.pytest_timeout_seconds }}

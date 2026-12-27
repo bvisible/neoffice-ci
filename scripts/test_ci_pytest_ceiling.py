@@ -81,6 +81,7 @@ class AStoppedSuiteSaysWhereItWas(unittest.TestCase):
                     ("${{ inputs.app }}", "shop"),
                     ("${{ inputs.pytest_paths }}", "shop/tests"),
                     ("${{ inputs.pytest_timeout_seconds }}", "5"),
+                    ("${{ inputs.pytest_site }}", "false"),
                 ):
                     script = script.replace(said, value)
                 self.assertNotIn("${{", script)
