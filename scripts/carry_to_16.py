@@ -46,6 +46,8 @@ HASH = re.compile(r"-[\w-]{8}(?=\.\w+(?:\.\w+)?$)")
 # translation), it would leave the whole merge, code included, without the tests of version-16
 SKIPS_THE_CI = re.compile(r"\s*\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]", re.I)
 MARKER = re.compile(rb"^(<{7}|>{7}) ", re.M)
+# the settings of TypeScript and of VS Code allow comments: read as strict JSON, one that came with an upstream merge stopped it
+COMMENTED_JSON = re.compile(r"(^|/)(?:[jt]sconfig[\w.-]*\.json|\.vscode/[\w.-]+\.json)$")
 MISSING = object()
 
 
@@ -379,7 +381,7 @@ class Carry:
             try:
                 if path.endswith(".py"):
                     compile(content, path, "exec")
-                elif path.endswith(".json") and content.strip():
+                elif path.endswith(".json") and content.strip() and not COMMENTED_JSON.search(path):
                     json.loads(content)
             except (SyntaxError, ValueError) as error:
                 found.append(f"{path}: {type(error).__name__}: {str(error)[:120]}")

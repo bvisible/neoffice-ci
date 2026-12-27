@@ -315,6 +315,17 @@ class TestWhatIsLeftToAPerson(CarryCase):
         self.assertEqual((code, "app/c.py: SyntaxError" in said), (1, True), said)
         self.assertIsNone(self.on_16("app/c.py"))
 
+    def test_the_settings_of_typescript_may_hold_comments_and_another_json_may_not(self):
+        # 27.12.2026: the merge of an upstream brought a `tsconfig.sheets.json` with comments, and the carry stopped on it
+        commented = '{\n  // strict for the new code only\n  "extends": "./tsconfig.json"\n}\n'
+        self.commit("version-15", "settings", {"tsconfig.sheets.json": commented})
+        code, said = self.run_tool("--push")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.on_16("tsconfig.sheets.json"), commented)
+        self.commit("version-15", "broken", {"app/y.json": commented})
+        code, said = self.run_tool("--push")
+        self.assertEqual((code, "app/y.json: JSONDecodeError" in said), (1, True), said)
+
     def test_a_branch_someone_moved_meanwhile_is_never_overwritten(self):
         self.collide()
         work = self.root / "work"
