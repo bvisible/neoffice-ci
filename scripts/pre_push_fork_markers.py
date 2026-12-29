@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # //// Neoffice — pre-push fork markers: this line is how the installer recognises its own hook.
-"""A `pre-push` hook for the Neoffice forks: refuse a push to `version-15` that carries unmarked hunks.
+"""A `pre-push` hook for the Neoffice forks: refuse a push to `version-16` or `version-15` that carries unmarked hunks.
 
 The Fork markers workflow of a fork turns red when a pushed range changes upstream code without a
 `//// Neoffice — <why>` marker, and the pass that writes the missing markers needs an AI account that
@@ -16,8 +16,8 @@ It is a guard, not a gate on the tooling: when it cannot do its job (no network 
 a merge in the range, a checker that crashes or takes too long) it says so and lets the push go, the
 CI being the net underneath. It refuses only when the checker itself reports unmarked hunks.
 
-The range is the workflow's: from the last clean state (`refs/fork-markers/clean`, fetched from the
-remote) when it is an ancestor of what is pushed, else from what the remote already had. The upstream
+The range is the workflow's: from the last clean state of the branch (`refs/fork-markers/clean`, with
+`-version-16` after it for that branch, fetched from the remote) when it is an ancestor of what is pushed, else from what the remote already had. The upstream
 base is taken from the `upstream` remote's branches already present in the clone (no fetch of them).
 The checker is `scripts/fork_markers.py` of bvisible/neoffice-ci, read from `main` like the workflow
 does (NEOFFICE_FORK_MARKERS_SCRIPT points to a local copy instead: tests, offline).
@@ -31,7 +31,11 @@ import stat
 import subprocess
 import sys
 
-BRANCH = "refs/heads/version-15"
+# each branch has its own clean state: version-15 kept the first name
+CLEAN = {
+    "refs/heads/version-15": "refs/fork-markers/clean",
+    "refs/heads/version-16": "refs/fork-markers/clean-version-16",
+}
 ZERO = "0" * 40
 RAW = "https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/fork_markers.py"
 CACHE = os.path.join(os.path.expanduser("~"), ".cache", "neoffice", "fork_markers.py")
@@ -119,10 +123,10 @@ def say(text):
     print(f"pre-push fork markers: {text}", file=sys.stderr)
 
 
-def check_push(repo, remote, head, remote_sha):
+def check_push(repo, remote, head, remote_sha, clean="refs/fork-markers/clean"):
     """True when the push may go. Refuses (False) only on a count of unmarked hunks from the checker."""
-    git(["fetch", "-q", remote, "+refs/fork-markers/clean:refs/fork-markers/clean"], repo, timeout=20)
-    base = choose_base(repo, head, remote_sha, rev_parse(repo, "refs/fork-markers/clean"))
+    git(["fetch", "-q", remote, f"+{clean}:{clean}"], repo, timeout=20)
+    base = choose_base(repo, head, remote_sha, rev_parse(repo, clean))
     if not base:
         return True
     merges = git(["rev-list", "--merges", f"{base}..{head}"], repo)
@@ -183,10 +187,10 @@ def main(argv):
     top = git(["rev-parse", "--show-toplevel"], os.getcwd())
     repo = top.stdout.strip() if top.returncode == 0 else os.getcwd()
     for _local_ref, local_sha, remote_ref, remote_sha in parse_refs(sys.stdin.read()):
-        if remote_ref != BRANCH or local_sha == ZERO:
+        if remote_ref not in CLEAN or local_sha == ZERO:
             continue
         try:
-            if not check_push(repo, remote, local_sha, remote_sha):
+            if not check_push(repo, remote, local_sha, remote_sha, CLEAN[remote_ref]):
                 return 1
         except Exception as error:  # noqa: BLE001 — a guard that crashes must not become a wall
             say(f"could not check ({type(error).__name__}: {error}): not checked here, the CI will")

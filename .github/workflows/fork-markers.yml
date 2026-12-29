@@ -8,7 +8,7 @@ name: Fork markers (reusable)
 # the run so a human sees it.
 #
 # The range is the SERIES, not the push (neoffice-maintenance#293): refs/fork-markers/clean
-# is the last head this workflow found, or made, clean, and the check runs from there. A
+# (with -<branch> after it on any branch but version-15) is the last head this workflow found, or made, clean, and the check runs from there. A
 # change and its later undoing cancel out; judged push by push, the undoing was flagged
 # and the marker pass could never converge. Docstrings count as comments (fork_markers.py).
 on:
@@ -179,11 +179,16 @@ jobs:
           # and its removal then reads as unmarked deletions; the way out is a run by hand from before
           # it, and the anchor used to override that base too: the pass wrote 15 lines of markers on
           # code back to upstream's (bvisible/frappe d4bd8d07, neoffice-maintenance#1762).
-          git fetch -q origin '+refs/fork-markers/clean:refs/fork-markers/clean' 2>/dev/null || true
-          ANCHOR=$(git rev-parse -q --verify refs/fork-markers/clean 2>/dev/null || true)
+          # Each branch has its own clean state: version-15 keeps the first name, any other adds its own. One name for
+          # both made the first push of lms on version-16 judge 447 commits, an upstream merge included (29.12.2026).
+          ANCHOR_REF=refs/fork-markers/clean
+          [ "${{ github.ref_name }}" = version-15 ] || ANCHOR_REF="$ANCHOR_REF-${{ github.ref_name }}"
+          echo "anchor=$ANCHOR_REF" >> "$GITHUB_OUTPUT"
+          git fetch -q origin "+$ANCHOR_REF:$ANCHOR_REF" 2>/dev/null || true
+          ANCHOR=$(git rev-parse -q --verify "$ANCHOR_REF" 2>/dev/null || true)
           if [ -z "${{ inputs.base }}" ] && [ -n "$ANCHOR" ] && [ "$ANCHOR" != "$HEAD" ] \
              && git merge-base --is-ancestor "$ANCHOR" "$HEAD" 2>/dev/null; then
-            echo "anchor: last clean state ${ANCHOR:0:10} (refs/fork-markers/clean)"
+            echo "anchor: last clean state ${ANCHOR:0:10} ($ANCHOR_REF)"
             BASE="$ANCHOR"
           fi
           # An upstream merge in the range brings the upstream's own history with it: hunks that are
@@ -257,7 +262,7 @@ jobs:
 
       - name: Every changed hunk carries a marker — remember this clean state
         if: steps.check.outputs.unmarked == '0'
-        run: git push -q origin "${{ steps.range.outputs.head }}:refs/fork-markers/clean" --force || echo "::warning::could not move refs/fork-markers/clean"
+        run: git push -q origin "${{ steps.range.outputs.head }}:${{ steps.range.outputs.anchor }}" --force || echo "::warning::could not move ${{ steps.range.outputs.anchor }}"
 
       - name: Too many unmarked hunks for an automatic pass
         if: steps.check.outputs.unmarked != '0' && fromJSON(steps.check.outputs.unmarked) > fromJSON(inputs.max_hunks)
@@ -305,9 +310,10 @@ jobs:
           print(f"prompt: {len(prompt)} chars, {len(rep['unmarked'])} hunks")
           PY
           set +e
-          claude -p "$(cat /tmp/fm/prompt.txt)" --model "${{ inputs.model }}" \
+          # by its standard input: one argument holds 128 KB, less than the messages of a long range
+          claude -p --model "${{ inputs.model }}" \
             --allowedTools "Read,Edit,MultiEdit,Write,Glob,Grep" --permission-mode acceptEdits \
-            --max-turns 150 --output-format text > /tmp/fm/claude.log 2>&1
+            --max-turns 150 --output-format text < /tmp/fm/prompt.txt > /tmp/fm/claude.log 2>&1
           RC=$?
           set -e
           echo "--- claude (tail) ---"; tail -c 3000 /tmp/fm/claude.log; echo
@@ -388,4 +394,4 @@ jobs:
           RC=${PIPESTATUS[0]}
           { echo; echo "### After the marker pass"; echo; echo '```'; cat /tmp/fm/recheck.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           [ $RC -eq 0 ] || { echo "::error::hunks still unmarked after the pass — a human must mark them"; exit 1; }
-          git push -q origin "HEAD:refs/fork-markers/clean" --force || echo "::warning::could not move refs/fork-markers/clean"
+          git push -q origin "HEAD:${{ steps.range.outputs.anchor }}" --force || echo "::warning::could not move ${{ steps.range.outputs.anchor }}"

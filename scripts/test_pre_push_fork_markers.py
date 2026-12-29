@@ -72,6 +72,18 @@ class TestThePush(Repos):
         self.commit(CHANGED)
         self.assertEqual(self.push(target="some-feature").returncode, 0)
 
+    def test_version_16_is_checked_too_from_its_own_clean_state(self):
+        sh("git", "push", "-q", "origin", "HEAD:refs/heads/version-16", cwd=self.work)
+        self.commit(CHANGED, "unmarked, pushed past the hook")
+        self.assertEqual(self.push("--no-verify", target="version-16").returncode, 0)
+        # the clean state of version-15 is older: it does not make version-16 answer for what is already there
+        sh("git", "update-ref", "refs/fork-markers/clean", "version-15", cwd=self.origin)
+        marked = CHANGED + "\n# //// Neoffice — why\nx = 1\n"
+        self.commit(marked, "marked")
+        self.assertEqual(self.push(target="version-16").returncode, 0)
+        self.commit(marked.replace("return item.name", "return item.name.upper()"), "unmarked")
+        self.assertNotEqual(self.push(target="version-16").returncode, 0)
+
     def test_no_verify_skips_it_as_git_says(self):
         self.commit(CHANGED)
         self.assertEqual(self.push("--no-verify").returncode, 0)
