@@ -37,12 +37,12 @@ class TheNightIsStartedByTheRepository(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def start(self, workflow):
+    def start(self, workflow, default="version-15"):
         env = {
             "PATH": os.environ["PATH"],
             "TOKEN": "of-the-run",
             "WORKFLOW": workflow,
-            "BRANCH": "version-15",
+            "BRANCH": default,
             "GITHUB_REPOSITORY": "o/shop",
             "GITHUB_API_URL": f"http://127.0.0.1:{self.server.server_port}",
         }
@@ -56,6 +56,14 @@ class TheNightIsStartedByTheRepository(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 path = f"/repos/o/shop/actions/workflows/{workflow}/dispatches"
                 self.assertEqual(self.asked, [(path, {"ref": "version-15", "inputs": {"night": "true"}}, "Bearer of-the-run")])
+
+    def test_each_suite_keeps_its_branch_once_version_16_is_the_default_one(self):
+        """The suite on Frappe 15 played on version-16 would be red for a reason that is not the code's."""
+        for workflow, branch in (("tests.yml", "version-15"), ("tests-16.yml", "version-16")):
+            with self.subTest(workflow=workflow):
+                self.asked.clear()
+                self.assertEqual(self.start(workflow, default="version-16").returncode, 0)
+                self.assertEqual([body["ref"] for _, body, _ in self.asked], [branch])
 
     def test_nothing_else_is_started_through_this_door(self):
         for workflow in ("", "deploy.yml", "tests.yml/../deploy.yml", "tests.yml\n", "$(touch x)"):

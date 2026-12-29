@@ -17,7 +17,8 @@
 #       uses: bvisible/neoffice-ci/.github/workflows/start-night.yml@main
 #
 # The machine sends {"event_type": "night", "client_payload": {"workflow": "tests.yml"}}. A `repository_dispatch` runs on the
-# default branch, and the suite is started on it.
+# default branch, and the suite is started on it; the suite on Frappe 15 stays on version-15 once the default branch is
+# version-16 (29.12.2026), until version-15 takes no more pushes.
 name: Start a whole suite of the night
 on:
   workflow_call:
@@ -39,6 +40,7 @@ jobs:
             tests.yml|tests-16.yml) ;;
             *) echo "::error::only tests.yml and tests-16.yml are started here"; exit 1 ;;
           esac
+          if [ "$WORKFLOW" = tests.yml ] && [ "$BRANCH" = version-16 ]; then export BRANCH=version-15; fi
           python3 -I - <<'PY'
           import json, os, time, urllib.request
 
