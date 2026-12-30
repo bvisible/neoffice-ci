@@ -1169,6 +1169,8 @@ jobs:
       - name: New site + install
         working-directory: /home/runner/frappe-bench
         run: |
+          # As in `tests-mini`, which says why: Frappe 16 starts no flow server here.
+          rm -f env/bin/flow
           bench new-site --db-root-password root --admin-password admin test_site
           # A sender identity for the test site, as frappe's own CI does
           # (.github/helper/site_config.json): frappe.sendmail builds the queued mail at
@@ -1935,6 +1937,10 @@ jobs:
         timeout-minutes: ${{ inputs.tests_timeout_minutes }}
         working-directory: ${{ env.BENCH }}
         run: |
+          # Frappe 16 starts a daemon, `flow serve`, at each `new-site` and each `migrate`, with an environment it scrubs:
+          # nothing ties it to this job any more, and it outlived it (30.12: 111 of them held 7.4 of the machine's 24 GiB).
+          # No suite played here talks to it. Without its program, Frappe says so in one line and goes on.
+          rm -f env/bin/flow
           # The database is this job's own (ci_s<place>_<run>_<attempt>): two jobs never share one. The MariaDB admin
           # login comes from the bench's configuration (ci-slot configure-bench), never from this file.
           bench new-site --db-name "$CI_DB_NAME" --db-root-username ci_admin --admin-password admin test_site
