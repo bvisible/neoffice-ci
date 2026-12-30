@@ -28,7 +28,7 @@ import subprocess
 import sys
 
 # Ours, not a client's: naming them is how a comment stays useful.
-OURS = {"osiris", "neoservice", "demo", "prod", "www", "dev", "staging", "test"}
+OURS = {"osiris", "horus", "neoservice", "demo", "prod", "www", "dev", "staging", "test"}
 
 # Placeholders. A guard that refuses these leaves nothing to write in their
 # place: told to take a client's host out of a doc, the honest replacement IS a

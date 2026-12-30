@@ -49,7 +49,7 @@ class TestItCatches(unittest.TestCase):
 
 class TestItLeavesAlone(unittest.TestCase):
     def test_our_own_instances(self):
-        for host in ("osiris", "neoservice", "demo"):
+        for host in ("osiris", "horus", "neoservice", "demo"):
             code, _ = run([f"# reproduced on {host}.neoffice.me"])
             self.assertEqual(code, 0, host)
 
