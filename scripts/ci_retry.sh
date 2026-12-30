@@ -45,3 +45,17 @@ retry() {
     delay=$((delay * 2))
   done
 }
+
+# What a failed attempt left of an app in the bench goes before the next one: apps/<name>, written with dashes and with
+# underscores. Called first inside what `retry` repeats, from the bench's folder:
+#
+#     get_it() { forget_app "$dep"; bench get-app "$dep" ...; }
+#
+# `bench get-app` clones a repository named with dashes under that name, renames the folder to the app's own name
+# (neoffice-theme -> neoffice_theme), then installs it, and its --overwrite looks at the first name only. On 30.12.2026 an
+# install died after the rename because a shared cache had just been emptied, and each of the four attempts that followed
+# stopped on « [Errno 39] Directory not empty »: a passing failure had become a sure one.
+forget_app() {
+  [ -n "${1:-}" ] || return 0
+  rm -rf -- "apps/${1//_/-}" "apps/${1//-/_}"
+}

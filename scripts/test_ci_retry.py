@@ -75,6 +75,30 @@ class TestRetry(unittest.TestCase):
         self.assertEqual(out.returncode, 0)
 
 
+class TestWhatAnAttemptLeftGoes(unittest.TestCase):
+    """forget_app: the folder of one app, under its two names, and nothing else."""
+
+    def left(self, name):
+        bench = tempfile.mkdtemp(prefix="retry-bench-")
+        self.addCleanup(shutil.rmtree, bench)
+        for app in ("frappe", "neoffice-theme", "neoffice_theme", "neoffice_theme_two"):
+            os.makedirs(os.path.join(bench, "apps", app, "inside"))
+        out = run(f"cd '{bench}'\nforget_app {name}")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return sorted(os.listdir(os.path.join(bench, "apps")))
+
+    def test_the_two_names_go_whichever_is_given(self):
+        for name in ("neoffice_theme", "neoffice-theme"):
+            with self.subTest(name=name):
+                self.assertEqual(self.left(name), ["frappe", "neoffice_theme_two"])
+
+    def test_no_name_takes_nothing(self):
+        self.assertEqual(len(self.left("''")), 4)
+
+    def test_an_app_that_is_not_there_is_not_an_error(self):
+        self.assertEqual(len(self.left("hrms")), 4)
+
+
 class TestTheDownloadsAreSlowToGiveUp(unittest.TestCase):
     """A connection that takes seconds to open is a slow network, not a broken app (23.12.2026)."""
 

@@ -922,7 +922,7 @@ jobs:
           if ! curl -sfL --retry 3 --retry-delay 5 -o ~/ci_retry.sh \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_retry.sh; then
             echo "::warning::the retry helper could not be fetched: the steps that download will run once"
-            printf 'retry() { "$@"; }\n' > ~/ci_retry.sh
+            printf 'retry() { "$@"; }\nforget_app() { :; }\n' > ~/ci_retry.sh
           fi
 
       - name: Frappe target (only when a Frappe major is asked)
@@ -1121,12 +1121,13 @@ jobs:
               # shellcheck source=/dev/null
               . ~/ci_frappe_target.sh
               src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep" "$AUTH") || exit 1
-              get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}; }
+              get_dep_upstream() { forget_app "$dep"; bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}; }
               retry get_dep_upstream
               continue
             fi
             # The repository is named with dashes or with underscores: both are tried inside ONE attempt, so the name
-            # that does not exist (an immediate 404) never costs a wait.
+            # that does not exist (an immediate 404) never costs a wait. The second one also takes away the folder a first
+            # one that died left under the app's name (--overwrite): no forget_app here.
             get_dep() {
               bench get-app "$dep" "${AUTH}bvisible/${dep//_/-}" --branch version-15 --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }} \
                 || bench get-app "$dep" "${AUTH}bvisible/${dep}" --branch version-15 --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}
@@ -1142,6 +1143,7 @@ jobs:
           # shellcheck source=/dev/null
           . ~/ci_retry.sh
           get_app_under_test() {
+            forget_app "${{ inputs.app }}"
             if [ "${{ inputs.skip_build }}" = "true" ]; then
               bench get-app --overwrite --skip-assets ${{ inputs.app }} "$GITHUB_WORKSPACE" && bench setup requirements --dev
             else
@@ -1755,7 +1757,7 @@ jobs:
           if ! curl -sfL --retry 3 --retry-delay 5 -o ~/ci_retry.sh \
               https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_retry.sh; then
             echo "::warning::the retry helper could not be fetched: the steps that download will run once"
-            printf 'retry() { "$@"; }\n' > ~/ci_retry.sh
+            printf 'retry() { "$@"; }\nforget_app() { :; }\n' > ~/ci_retry.sh
           fi
 
       - name: Frappe target (only when a Frappe major is asked)
@@ -1892,7 +1894,7 @@ jobs:
               # shellcheck source=/dev/null
               . ~/ci_frappe_target.sh
               src=$(ci_frappe_dependency "${{ inputs.frappe_major }}" "$dep" "$AUTH") || exit 1
-              get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}; }
+              get_dep_upstream() { forget_app "$dep"; bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}; }
               retry get_dep_upstream
               continue
             fi
@@ -1912,6 +1914,7 @@ jobs:
           # shellcheck source=/dev/null
           . ~/ci_retry.sh
           get_app_under_test() {
+            forget_app "${{ inputs.app }}"
             if [ "${{ inputs.skip_build }}" = "true" ]; then
               bench get-app --overwrite --skip-assets ${{ inputs.app }} "$GITHUB_WORKSPACE" && bench setup requirements --dev
             else

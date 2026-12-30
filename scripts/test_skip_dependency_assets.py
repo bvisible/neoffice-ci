@@ -13,10 +13,10 @@ WORKFLOW = pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflo
 EXPRESSION = "${{ inputs.skip_dependency_assets && ' --skip-assets' || '' }}"
 STEP = "      - name: Get dependency apps\n"
 
-# The commands before the input existed (2026-12-24), one job's worth.
+# The commands before the input existed (2026-12-24), one job's worth, and forget_app (ci_retry.sh, 2026-12-30).
 COMMANDS = [
     "retry bench get-app erpnext https://github.com/frappe/erpnext --branch version-15 --overwrite",
-    'get_dep_upstream() { bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite; }',
+    'get_dep_upstream() { forget_app "$dep"; bench get-app "$dep" "${src% *}" --branch "${src#* }" --overwrite; }',
     'bench get-app "$dep" "${AUTH}bvisible/${dep//_/-}" --branch version-15 --overwrite \\',
     '|| bench get-app "$dep" "${AUTH}bvisible/${dep}" --branch version-15 --overwrite',
 ]
