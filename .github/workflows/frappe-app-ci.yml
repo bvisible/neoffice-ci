@@ -182,6 +182,21 @@ on:
         required: false
         type: boolean
         default: false
+      time_zone:
+        description: >-
+          The clock of the machine (TZ), as the CI of ERPNext sets it: "Asia/Kolkata", the zone of its test site. Empty: UTC.
+          With a machine in UTC and a site in India, « today » is two different days from 18:30 to midnight UTC, the hours of
+          our night runs: four tests of ERPNext 16 that ask the date once to Python and once to the site went red (30.12.2026).
+        required: false
+        type: string
+        default: ""
+      setup_chrome:
+        description: >-
+          Install Chrome in the bench before the tests (`bench setup-chrome`), as the CI of ERPNext does. Frappe 16 downloads it
+          at the first PDF, and ERPNext's test class refuses every network call: 15 tests died there (proforma, request for quotation).
+        required: false
+        type: boolean
+        default: false
       concerned_only:
         description: >-
           Play only the test files that what changed since the last verdict of the same workflow concerns
@@ -989,6 +1004,10 @@ jobs:
           fi
           wkhtmltopdf --version
 
+      - name: Clock of the machine (only when the caller names a zone)
+        if: ${{ inputs.time_zone != '' }}
+        run: echo "TZ=${{ inputs.time_zone }}" >> "$GITHUB_ENV"
+
       - name: Init bench (bvisible/frappe version-15 — the fleet's frappe)
         run: |
           # shellcheck source=/dev/null
@@ -1177,6 +1196,14 @@ jobs:
             echo "::warning::check_one_app_per_type.py could not be fetched, the check did not run"
           fi
 
+      - name: Chrome for the PDFs (only when the caller asks for it)
+        if: ${{ inputs.setup_chrome }}
+        working-directory: /home/runner/frappe-bench
+        run: |
+          # shellcheck source=/dev/null
+          . ~/ci_retry.sh
+          retry bench setup-chrome
+
       - name: New site + install
         working-directory: /home/runner/frappe-bench
         run: |
@@ -1245,7 +1272,9 @@ jobs:
         # from the network is no more a fact about our code than one from here: a local provider
         # answers fixed, plausible rates (never 1 between two currencies), in the provider's own
         # format. A test that writes its own Currency Exchange still reads it first.
-        if: inputs.app == 'erpnext' || contains(inputs.install_apps, 'erpnext')
+        # Not for ERPNext's own suite on Frappe 16: its test class refuses every network call and mocks the provider by its
+        # address (test_quotation, QAR to INR), which this step would have replaced.
+        if: (inputs.app == 'erpnext' && inputs.frappe_major == '') || contains(inputs.install_apps, 'erpnext')
         working-directory: /home/runner/frappe-bench/sites
         run: |
           nohup python3 - >/dev/null 2>&1 <<'PY' &
@@ -1789,6 +1818,10 @@ jobs:
           redis-cli -p "$CI_REDIS_QUEUE_PORT" ping
           wkhtmltopdf --version
 
+      - name: Clock of the machine (only when the caller names a zone)
+        if: ${{ inputs.time_zone != '' }}
+        run: echo "TZ=${{ inputs.time_zone }}" >> "$GITHUB_ENV"
+
       - name: Init bench (bvisible/frappe version-15 — the fleet's frappe)
         timeout-minutes: ${{ inputs.tests_timeout_minutes }}
         run: |
@@ -1945,6 +1978,14 @@ jobs:
             echo "::warning::check_one_app_per_type.py could not be fetched, the check did not run"
           fi
 
+      - name: Chrome for the PDFs (only when the caller asks for it)
+        if: ${{ inputs.setup_chrome }}
+        working-directory: ${{ env.BENCH }}
+        run: |
+          # shellcheck source=/dev/null
+          . ~/ci_retry.sh
+          retry bench setup-chrome
+
       - name: New site + install
         timeout-minutes: ${{ inputs.tests_timeout_minutes }}
         working-directory: ${{ env.BENCH }}
@@ -1998,7 +2039,7 @@ jobs:
 
       - name: Serve exchange rates locally (the tests never wait for a rate provider)
         # As in `tests`, on the place's own port instead of 8001.
-        if: inputs.app == 'erpnext' || contains(inputs.install_apps, 'erpnext')
+        if: (inputs.app == 'erpnext' && inputs.frappe_major == '') || contains(inputs.install_apps, 'erpnext')
         working-directory: ${{ env.BENCH }}/sites
         run: |
           nohup python3 - >/dev/null 2>&1 <<'PY' &
