@@ -118,9 +118,15 @@ jobs:
           # config so the final push authenticates.
 
       - name: Setup Python
+        if: ${{ vars.CI_RUNNER != 'neoffice-mini' || !startsWith(inputs.python-version, '3.14') }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ inputs.python-version }}
+
+      # As the tests and the carry do: setup-python dies there on « Permission denied » (30.12.2026, the first morning on Frappe 16).
+      - name: Setup Python 3.14 on our CI machine (its tool cache holds 3.10 to 3.12, and belongs to root)
+        if: ${{ vars.CI_RUNNER == 'neoffice-mini' && startsWith(inputs.python-version, '3.14') }}
+        run: curl -sfL --retry 3 --max-time 30 https://raw.githubusercontent.com/bvisible/neoffice-ci/main/scripts/ci_python_314.sh | bash
 
       - name: Setup Node
         uses: actions/setup-node@v4
