@@ -173,6 +173,15 @@ on:
         required: false
         type: boolean
         default: false
+      lightmode:
+        description: >-
+          With `parallel_runner`: pass `--lightmode`, as the CI of ERPNext 16 does. ERPNext 16 makes its test data once, when
+          `erpnext.tests.utils` is imported. Without the option frappe makes the records of each file a second time before it plays
+          it: the run of 30.12.2026 died on « Item Price appears multiple times », with 145 of its 552 files not played. The option
+          also skips the app's `before_tests`: not for an app whose site is set up there (hrms: its tests had no company).
+        required: false
+        type: boolean
+        default: false
       concerned_only:
         description: >-
           Play only the test files that what changed since the last verdict of the same workflow concerns
@@ -1465,7 +1474,7 @@ jobs:
         run: |
           bench --site test_site set-config allow_tests true
           set -o pipefail
-          bench --site test_site run-parallel-tests --app ${{ inputs.app }} \
+          bench --site test_site run-parallel-tests --app ${{ inputs.app }} ${{ inputs.lightmode && '--lightmode' || '' }} \
             --total-builds 1 --build-number 1 2>&1 | tee "$RUNNER_TEMP/test-output.log"
         env:
           TYPE: server
@@ -2190,7 +2199,7 @@ jobs:
         run: |
           bench --site test_site set-config allow_tests true
           set -o pipefail
-          bench --site test_site run-parallel-tests --app ${{ inputs.app }} \
+          bench --site test_site run-parallel-tests --app ${{ inputs.app }} ${{ inputs.lightmode && '--lightmode' || '' }} \
             --total-builds 1 --build-number 1 2>&1 | tee "$RUNNER_TEMP/test-output.log"
         env:
           TYPE: server
