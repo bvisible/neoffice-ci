@@ -78,11 +78,14 @@ def make(site):
         frappe.flags.in_test = True
         frappe.in_test = True
         frappe.set_user("Administrator")
+        # Read once: the wizard also moves the site from India's clock to New York's, ten hours behind. On the evening of 31 December
+        # the site was born with 2027, then read 2026 here and got 2025: 2026 itself was missing.
+        year = frappe.utils.now_datetime().year
         if not frappe.db.a_row_exists("Company"):
             from frappe.desk.page.setup_wizard.setup_wizard import setup_complete
 
-            setup_complete(wizard(frappe.utils.now_datetime().year))
-        years_beside(frappe.utils.now_datetime().year)
+            setup_complete(wizard(year))
+        years_beside(year)
         frappe.db.commit()
 
         # The runner calls them too, but after this: a record that an app's hook reads through a field of the app was then
