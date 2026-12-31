@@ -35,6 +35,27 @@ def wizard(year):
     }
 
 
+def years_beside(year):
+    """The fiscal years before and after this one, as a client has them, named as ERPNext's own records name them.
+
+    The wizard gives the year of today alone, and the before_tests of an app runs before those records. In the first days of
+    January, what it dates a few days back was refused: mint's invoices of 28 December 2026 stopped its suite before the
+    first test, on a site born on 1 January 2027."""
+    import frappe
+
+    for other in (year - 1, year + 1):
+        start = f"{other}-01-01"
+        if not frappe.db.exists("Fiscal Year", {"year_start_date": start}):
+            frappe.get_doc(
+                {
+                    "doctype": "Fiscal Year",
+                    "year": f"_Test Fiscal Year {other}",
+                    "year_start_date": start,
+                    "year_end_date": f"{other}-12-31",
+                }
+            ).insert()
+
+
 # The settings of the system ERPNext's test data changes and an app reads in every amount it computes
 DECIMALS = ("float_precision", "currency_precision")
 
@@ -61,6 +82,7 @@ def make(site):
             from frappe.desk.page.setup_wizard.setup_wizard import setup_complete
 
             setup_complete(wizard(frappe.utils.now_datetime().year))
+        years_beside(frappe.utils.now_datetime().year)
         frappe.db.commit()
 
         # The runner calls them too, but after this: a record that an app's hook reads through a field of the app was then

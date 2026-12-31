@@ -1,4 +1,5 @@
-"""scripts/ci_erpnext_16_test_data.py: the site keeps the decimals its wizard gave it, and its companies their accounts (22.12.2026).
+"""scripts/ci_erpnext_16_test_data.py: the site keeps the decimals its wizard gave it, its companies their accounts (22.12.2026),
+and an app's before_tests finds the fiscal years before and after (31.12.2026).
 
 ERPNext 16 makes its test records when `erpnext.tests.utils` is imported, and sets the system to two decimals for its own suite. An
 app computes its quantities with that setting: a hotel's credit note gave back 0.53 of a line instead of 0.529, and two tests that
@@ -7,6 +8,7 @@ its own records: those of ERPNext need them. frappe and erpnext are replaced by 
 settings and the defaults.
 """
 
+import datetime
 import importlib.abc
 import importlib.machinery
 import sys
@@ -31,6 +33,7 @@ class TheSite:
         self.settings = {"float_precision": "3", "currency_precision": ""}
         self.defaults = {"float_precision": "3"}
         self.hooks = []
+        self.years = {"2027-01-01": "2027"}  # what the wizard makes on 1 January 2027
         site = self
         flags = Flags()
         self.frappe = types.SimpleNamespace(
@@ -43,13 +46,14 @@ class TheSite:
             get_attr=lambda hook: hook,
             get_installed_apps=lambda: ["frappe", "erpnext", "an_app"],
             get_all=lambda doctype, **k: ["_Test Company"],
-            get_doc=lambda *a: types.SimpleNamespace(add_roles=lambda *roles: None),
+            get_doc=self.get_doc,
+            utils=types.SimpleNamespace(now_datetime=lambda: datetime.datetime(2027, 1, 1, 0, 30)),
             permissions=types.SimpleNamespace(AUTOMATIC_ROLES=()),
             flags=flags,
             local=types.SimpleNamespace(flags=flags),
             db=types.SimpleNamespace(
                 a_row_exists=lambda doctype: True,
-                exists=lambda *a: True,
+                exists=lambda doctype, name: doctype != "Fiscal Year" or name["year_start_date"] in site.years,
                 commit=lambda: None,
                 get_value=lambda *a, **k: "a name",
                 get_single_value=lambda doctype, field: site.settings.get(field),
@@ -57,6 +61,11 @@ class TheSite:
                 set_default=lambda key, value: site.defaults.__setitem__(key, value),
             ),
         )
+
+    def get_doc(self, *args):
+        if isinstance(args[0], dict):
+            return types.SimpleNamespace(insert=lambda: self.years.update({args[0]["year_start_date"]: args[0]["year"]}))
+        return types.SimpleNamespace(add_roles=lambda *roles: None)
 
     def set_single_value(self, doctype, field, value=None):
         if doctype == "System Settings":
@@ -96,6 +105,18 @@ class TestTheSiteOfASuite(unittest.TestCase):
         site.hooks = [lambda: site.frappe.flags.__setitem__("ignore_chart_of_accounts", True)]
         self.make(site)
         self.assertTrue(site.companies_with_accounts)
+
+    def test_the_app_finds_the_years_before_and_after_for_its_own_records(self):
+        """mint's before_tests dates invoices a few days back: on a site born on 1 January its suite stopped before its first
+        test (31.12.2026, « Posting Date 12-28-2026 is not in any active Fiscal Year »)."""
+        site = TheSite()
+        seen = {}
+        site.hooks = [lambda: seen.update(site.years)]
+        self.make(site)
+        self.assertEqual(
+            seen,
+            {"2026-01-01": "_Test Fiscal Year 2026", "2027-01-01": "2027", "2028-01-01": "_Test Fiscal Year 2028"},
+        )
 
     def test_the_site_keeps_the_decimals_of_its_wizard(self):
         site = TheSite()
