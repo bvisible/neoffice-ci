@@ -1005,8 +1005,12 @@ jobs:
           wkhtmltopdf --version
 
       - name: Clock of the machine (only when the caller names a zone)
+        # The database container too: UNIX_TIMESTAMP() of a day is midnight at the clock of the server (ERPNext, test_heatmap_data).
+        # Not on our own CI machine, where one server serves every suite.
         if: ${{ inputs.time_zone != '' }}
-        run: echo "TZ=${{ inputs.time_zone }}" >> "$GITHUB_ENV"
+        run: |
+          echo "TZ=${{ inputs.time_zone }}" >> "$GITHUB_ENV"
+          mariadb --skip-ssl --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL time_zone = '${{ inputs.time_zone }}'"
 
       - name: Init bench (bvisible/frappe version-15 — the fleet's frappe)
         run: |

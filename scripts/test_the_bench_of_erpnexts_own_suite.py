@@ -27,6 +27,10 @@ class TestTheBenchOfErpnextsOwnSuite(unittest.TestCase):
             self.assertIn('echo "TZ=${{ inputs.time_zone }}" >> "$GITHUB_ENV"', step)
             self.assertLess(self.jobs[job].index("- name: Clock of the machine"), self.jobs[job].index("- name: Init bench"))
 
+    def test_the_database_has_the_same_clock_where_it_is_ours_alone(self):
+        self.assertIn("SET GLOBAL time_zone = '${{ inputs.time_zone }}'", self.step("github", "Clock of the machine"))
+        self.assertNotIn("SET GLOBAL time_zone", self.jobs["ours"])  # one server for every suite of our machine
+
     def test_chrome_is_there_before_the_tests(self):
         for job in self.jobs:
             step = self.step(job, "Chrome for the PDFs")
