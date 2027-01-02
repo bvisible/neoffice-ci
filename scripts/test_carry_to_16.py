@@ -380,7 +380,7 @@ class TestTheFrontEndOf16IsBuilt(CarryCase):
 
     def test_what_the_build_does_not_read_asks_for_none(self):
         for path in ("app/a.py", "app/public/frontend/a.js", "pos_next/public/pos/assets/index-a1b2c3d4.js", "builder/public/builder_plugins/neoffice_editor/main.js",
-                "commera/plugin_events.py", "commera/public/commera/assets/index-a1b2c3d4.js"):
+                "commera/events/delivery.py", "commera/public/commera/assets/index-a1b2c3d4.js"):
             with self.subTest(path=path):
                 self.assertEqual(self.asked(path), "")
                 self.assertEqual(self.ran.returncode, 0, self.ran.stderr)
